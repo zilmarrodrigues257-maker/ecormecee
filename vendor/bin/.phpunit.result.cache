@@ -1,0 +1,1 @@
+{"version":2,"defects":{"CorreiosTest::testValidZipCode":7,"CorreiosTest::testValidShipmentCost":7},"times":{"CorreiosTest::testValidZipCode":0.145,"CorreiosTest::testValidShipmentTracking":0.061,"CorreiosTest::testValidShipmentCost":42.126}}
