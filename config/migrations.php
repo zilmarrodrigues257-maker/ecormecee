@@ -9,7 +9,7 @@
  */
 function runMigrations(PDO $pdo): bool {
     // 1. Verificar se o banco de dados já foi inicializado.
-    // Usaremos uma tabela de controle simples.
+    // Usaremos uma tabela de controle simples (config_api).
     try {
         $stmt = $pdo->query("SELECT 1 FROM public.config_api LIMIT 1;");
         // Se a consulta for bem-sucedida, as tabelas já existem.
@@ -18,7 +18,6 @@ function runMigrations(PDO $pdo): bool {
         // Se a tabela 'config_api' não existir (erro SQLSTATE[42P01]),
         // a migração precisa ser executada.
         if (strpos($e->getMessage(), '42P01') === false) {
-             // Outro erro de conexão/permissão. Melhor falhar.
              error_log("Erro crítico de conexão/permissão ao verificar migração: " . $e->getMessage());
              return false;
         }
@@ -26,11 +25,12 @@ function runMigrations(PDO $pdo): bool {
 
     error_log("Iniciando Migração do Banco de Dados...");
 
-    // Conteúdo SQL extraído e simplificado do e-commerce-db.sql.
-    // Separamos a criação das tabelas das CONSTRAINTS de FK para evitar
-    // problemas de dependência circular (tabela A depende de B, B depende de A).
+    // Conteúdo SQL extraído e ajustado.
+
+    // Todas as definições SQL (CREATE TABLE, CREATE SEQUENCE, ALTER SEQUENCE OWNED BY)
+    // Devem estar neste bloco.
     $sql_commands = [
-        // --- 1. CRIAÇÃO DAS TABELAS E SEQUENCES (Sem FKs) ---
+        // --- CRIAÇÃO DAS TABELAS E SEQUENCES (Baseado em e-commerce-db.sql) ---
         "CREATE TABLE public.avaliacoes_produto (
             id integer NOT NULL,
             produto_id integer NOT NULL,
@@ -253,6 +253,7 @@ function runMigrations(PDO $pdo): bool {
         );",
         "CREATE SEQUENCE public.promo_banners_id_seq AS integer START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;",
 
+        // REMOVIDA A DUPLICAÇÃO DA TABELA RASTREIO AQUI
         "CREATE TABLE public.rastreio (
             id integer NOT NULL,
             pedido_id integer NOT NULL,
@@ -331,7 +332,7 @@ function runMigrations(PDO $pdo): bool {
         );",
         "CREATE SEQUENCE public.usuarios_id_seq AS integer START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;",
 
-        // --- 2. DEFAULTS E PRIMARY KEYS (Indices e FKs virão depois) ---
+        // --- DEFAULTS E PRIMARY KEYS (Indices e FKs virão depois) ---
         "ALTER SEQUENCE public.avaliacoes_produto_id_seq OWNED BY public.avaliacoes_produto.id;",
         "ALTER TABLE ONLY public.avaliacoes_produto ALTER COLUMN id SET DEFAULT nextval('public.avaliacoes_produto_id_seq'::regclass);",
         "ALTER TABLE ONLY public.avaliacoes_produto ADD CONSTRAINT avaliacoes_produto_pkey PRIMARY KEY (id);",
@@ -409,15 +410,6 @@ function runMigrations(PDO $pdo): bool {
         "ALTER TABLE ONLY public.promo_banners ALTER COLUMN id SET DEFAULT nextval('public.promo_banners_id_seq'::regclass);",
         "ALTER TABLE ONLY public.promo_banners ADD CONSTRAINT promo_banners_pkey PRIMARY KEY (id);",
 
-        "CREATE TABLE public.rastreio (
-            id integer NOT NULL,
-            pedido_id integer NOT NULL,
-            transportadora_nome character varying(100) NOT NULL,
-            codigo_rastreio character varying(100),
-            link_rastreio text,
-            data_envio timestamp without time zone DEFAULT now(),
-            observacoes text
-        );",
         "ALTER SEQUENCE public.rastreio_id_seq OWNED BY public.rastreio.id;",
         "ALTER TABLE ONLY public.rastreio ALTER COLUMN id SET DEFAULT nextval('public.rastreio_id_seq'::regclass);",
         "ALTER TABLE ONLY public.rastreio ADD CONSTRAINT rastreio_pkey PRIMARY KEY (id);",
@@ -446,7 +438,7 @@ function runMigrations(PDO $pdo): bool {
         "ALTER TABLE ONLY public.usuarios ADD CONSTRAINT usuarios_cpf_key UNIQUE (cpf);",
         "ALTER TABLE ONLY public.usuarios ADD CONSTRAINT usuarios_email_key UNIQUE (email);",
 
-        // --- 3. CRIAÇÃO DE ÍNDICES (Opcional, mas recomendado) ---
+        // --- CRIAÇÃO DE ÍNDICES (Opcional, mas recomendado) ---
         "CREATE INDEX idx_avaliacao_aprovado ON public.avaliacoes_produto USING btree (aprovado);",
         "CREATE INDEX idx_avaliacao_produto_id ON public.avaliacoes_produto USING btree (produto_id);",
         "CREATE INDEX idx_formas_envio_localidade ON public.formas_envio USING btree (uf, cidade_ibge_id);",
@@ -456,16 +448,20 @@ function runMigrations(PDO $pdo): bool {
         "CREATE INDEX idx_produtos_ativo ON public.produtos USING btree (ativo);",
         "CREATE INDEX idx_produtos_destaque ON public.produtos USING btree (destaque);",
         "CREATE INDEX idx_produtos_mais_vendido ON public.produtos USING btree (mais_vendido);",
+
+        // --------------------------------------------------------
+        // REMOÇÃO DA DEFINIÇÃO DUPLICADA DA TABELA RASTREIO AQUI
+        // --------------------------------------------------------
     ];
 
-    // --- 4. CRIAÇÃO DAS FOREIGN KEYS (FKs) ---
-    // Adicionadas separadamente para garantir que as tabelas referenciadas existam
+    // --- FOREIGN KEYS (FKs) ---
+    // Este bloco só contém a adição de CONSTRAINTS (FKs)
     $fk_commands = [
         "ALTER TABLE ONLY public.avaliacoes_produto ADD CONSTRAINT fk_avaliacao_produto FOREIGN KEY (produto_id) REFERENCES public.produtos(id) ON UPDATE CASCADE ON DELETE CASCADE;",
         "ALTER TABLE ONLY public.avaliacoes_produto ADD CONSTRAINT fk_avaliacao_usuario FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;",
         "ALTER TABLE ONLY public.banners ADD CONSTRAINT fk_banner_categoria FOREIGN KEY (categoria_id) REFERENCES public.categorias(id) ON DELETE SET NULL;",
         "ALTER TABLE ONLY public.banners ADD CONSTRAINT fk_banner_produto FOREIGN KEY (produto_id) REFERENCES public.produtos(id) ON DELETE SET NULL;",
-        "ALTER TABLE ONLY public.categorias ADD CONSTRAINT fk_categoria_parent FOREIGN KEY (parent_id) REFERENCES public.categorias(id) ON DELETE SET NULL;", // Adicionado (parent_id)
+        "ALTER TABLE ONLY public.categorias ADD CONSTRAINT fk_categoria_parent FOREIGN KEY (parent_id) REFERENCES public.categorias(id) ON DELETE SET NULL;",
         "ALTER TABLE ONLY public.enderecos ADD CONSTRAINT fk_usuario FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE CASCADE;",
         "ALTER TABLE ONLY public.lista_desejos ADD CONSTRAINT lista_desejos_produto_id_fkey FOREIGN KEY (produto_id) REFERENCES public.produtos(id) ON DELETE CASCADE;",
         "ALTER TABLE ONLY public.lista_desejos ADD CONSTRAINT lista_desejos_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE CASCADE;",
@@ -488,8 +484,7 @@ function runMigrations(PDO $pdo): bool {
         "ALTER TABLE ONLY public.tickets ADD CONSTRAINT fk_tickets_usuario FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE CASCADE;",
     ];
 
-    // --- 5. INSERÇÃO DE DADOS INICIAIS (Crucial para a tabela ticket_status) ---
-    // A tabela 'tickets' depende do status_id=1 ('ABERTO'), então ela é crucial.
+    // --- INSERÇÃO DE DADOS INICIAIS ---
     $initial_data_commands = [
         "INSERT INTO public.ticket_status (id, nome, cor_badge) VALUES (1, 'ABERTO', '#28a745');",
         "INSERT INTO public.ticket_status (id, nome, cor_badge) VALUES (2, 'PENDENTE', '#ffc107');",
@@ -498,9 +493,8 @@ function runMigrations(PDO $pdo): bool {
         "SELECT pg_catalog.setval('public.ticket_status_id_seq', 4, true);",
 
         // Exemplo de usuário Admin (A senha deve ser hashed no uso real!)
-        // Inserir um admin com ID 1 é uma boa prática
         "INSERT INTO public.usuarios (id, nome, email, senha, tipo) VALUES (1, 'Administrador', 'admin@exemplo.com', '\$2y\$10\$hash_seguro_aqui', 'admin');",
-        "SELECT pg_catalog.setval('public.usuarios_id_seq', 18, true);", // Ajuste para o valor máximo da sua sequence
+        "SELECT pg_catalog.setval('public.usuarios_id_seq', 18, true);",
     ];
 
     // Tentativa de executar todos os comandos
@@ -508,9 +502,8 @@ function runMigrations(PDO $pdo): bool {
         $pdo->beginTransaction();
 
         foreach (array_merge($sql_commands, $fk_commands, $initial_data_commands) as $sql) {
-            // Ignorar comandos vazios ou comentários
             $sql = trim($sql);
-            if (empty($sql) || $sql[0] === '-' || strpos($sql, 'COMMENT') !== false) {
+            if (empty($sql) || $sql[0] === '-' || strpos($sql, 'COMMENT') !== false || strpos($sql, 'SELECT pg_catalog.set_config') !== false) {
                 continue;
             }
             $pdo->exec($sql);
@@ -523,8 +516,6 @@ function runMigrations(PDO $pdo): bool {
     } catch (PDOException $e) {
         $pdo->rollBack();
         error_log("Erro durante a migração: " . $e->getMessage());
-        // Em um ambiente plug and play, pode ser útil mostrar o erro, mas em produção,
-        // apenas logar e retornar false é o ideal.
         die("Erro fatal ao inicializar o banco de dados. Consulte os logs.");
         return false;
     }
