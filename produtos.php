@@ -167,7 +167,7 @@ try {
         .filter-group input[type="radio"] { margin-right: 10px; accent-color: var(--green-accent); cursor: pointer; }
         .filter-group .count { margin-left: auto; color: var(--text-color-light); }
         .btn-filtrar { width: 100%; padding: 12px; background-color: var(--green-accent); color: #fff; border: none; border-radius: 4px; font-size: 1em; font-weight: bold; cursor: pointer; transition: background-color 0.2s ease; }
-        .btn-filtrar:hover { background-color: #8cc600; }
+        .btn-filtrar:hover { background-color: var(--cor-acento-hover); } /* AJUSTE DE HOVER AQUI */
 
         /* --- Área de Listagem de Produtos --- */
         .product-listing-area { flex-grow: 1; }
@@ -236,11 +236,15 @@ try {
         .product-item a:hover .product-image-container img {
             transform: scale(1.05);
         }
+
+        /* AJUSTE HOVER DE FUNDO */
         .product-item a:hover .product-hover-buttons {
             opacity: 1;
             visibility: visible;
             transform: translateY(0);
+            background: var(--cor-acento-fundo-hover); /* Usa o fundo de hover configurável */
         }
+
         .product-hover-buttons.esgotado {
             background: rgba(255, 255, 255, 0.9);
             justify-content: center;
@@ -270,9 +274,12 @@ try {
             flex-grow: 1;
             max-width: 48%;
         }
+
+        /* AJUSTE HOVER DO BOTÃO */
         .btn-hover:hover {
-             background-color: #8cc600;
+             background-color: var(--cor-acento-hover); /* Usa a cor de destaque de hover configurável */
         }
+
         .btn-hover svg {
             width: 16px;
             height: 16px;
@@ -459,27 +466,27 @@ try {
     <?php include 'templates/footer.php'; ?>
 
     <div class="modal-overlay" id="login-modal">
-         <div class="modal-content">
-              <div class="modal-header">
-                   <h3 class="modal-title">Identifique-se</h3>
-                   <button class="modal-close" data-dismiss="modal">&times;</button>
-              </div>
-              <div class="modal-body">
-                   <form action="login.php" method="POST">
-                        <div class="form-group">
-                             <label for="modal_login_email_header_produtos">E-mail ou CPF/CNPJ:</label>
-                             <input type="text" id="modal_login_email_header_produtos" name="modal_login_email" placeholder="Digite seu e-mail ou CPF/CNPJ" required>
-                        </div>
-                        <div class="form-group">
-                             <label for="modal_login_senha_header_produtos">Senha:</label>
-                             <input type="password" id="modal_login_senha_header_produtos" name="modal_login_senha" placeholder="Digite sua senha" required>
-                        </div>
-                        <div class="modal-footer">
-                             <button type="submit" class="btn btn-primary">Continuar</button>
-                        </div>
-                   </form>
-              </div>
-         </div>
+           <div class="modal-content">
+                 <div class="modal-header">
+                       <h3 class="modal-title">Identifique-se</h3>
+                       <button class="modal-close" data-dismiss="modal">&times;</button>
+                 </div>
+                 <div class="modal-body">
+                       <form action="login.php" method="POST">
+                             <div class="form-group">
+                                   <label for="modal_login_email_header_produtos">E-mail ou CPF/CNPJ:</label>
+                                   <input type="text" id="modal_login_email_header_produtos" name="modal_login_email" placeholder="Digite seu e-mail ou CPF/CNPJ" required>
+                             </div>
+                             <div class="form-group">
+                                   <label for="modal_login_senha_header_produtos">Senha:</label>
+                                   <input type="password" id="modal_login_senha_header_produtos" name="modal_login_senha" placeholder="Digite sua senha" required>
+                             </div>
+                             <div class="modal-footer">
+                                   <button type="submit" class="btn btn-primary">Continuar</button>
+                             </div>
+                       </form>
+                 </div>
+          </div>
     </div>
 
     <div class="cart-overlay" id="cart-overlay"></div>
@@ -489,17 +496,16 @@ try {
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
                 <span>Sacola de Compras</span>
             </div>
-            <button class="cart-close-btn" data-dismiss="modal">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 16 16">
-                     <path fill-rule="evenodd" d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"/>
+            <button class="cart-close-btn" data-dismiss="modal"> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 16 16">
+                       <path fill-rule="evenodd" d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"/>
                 </svg>
             </button>
         </div>
         <div class="cart-body" id="cart-body-content">
              <div class="cart-empty">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
-                <p>Sua sacola está vazia</p>
-            </div>
+                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
+                 <p>Sua sacola está vazia</p>
+             </div>
         </div>
         <div class="cart-footer">
             <div class="cart-footer-info">
@@ -507,8 +513,7 @@ try {
                 <p>* Insira seu cupom de desconto na página de finalização.</p>
             </div>
             <div class="cart-footer-actions">
-                 <a href="#" class="cart-continue-btn" data-dismiss="modal">< Continuar Comprando</a>
-                 <a href="checkout.php" class="btn btn-primary cart-checkout-btn">COMPRAR AGORA</a>
+                 <a href="#" class="cart-continue-btn" data-dismiss="modal" id="cart-continue-shopping">< Continuar Comprando</a> <a href="checkout.php" class="btn btn-primary cart-checkout-btn">COMPRAR AGORA</a>
             </div>
         </div>
     </div>
@@ -519,7 +524,7 @@ try {
     </div>
 
     <div class="modal-overlay" id="delete-confirm-modal">
-         <div class="modal-content">
+           <div class="modal-content">
              </div>
     </div>
 

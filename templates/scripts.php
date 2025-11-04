@@ -1,6 +1,6 @@
 <?php
 // templates/scripts.php
-// Este arquivo deve ser incluído no FINAL do <body>, APÓS o JQuery.
+// Este arquivo deve ser incluído no FINAL do <body>, APÓS o JQuery (se usado).
 ?>
 <script>
     // ==========================================================
@@ -54,7 +54,7 @@
                 body: JSON.stringify({ produto_id: produtoId })
             });
             const data = await response.json();
-            if (data.status === 'success') { updateCart(); }
+            if (data.status === 'success') { await updateCart(); }
         } catch (error) { console.error('Erro ao remover item:', error); }
     }
 
@@ -66,11 +66,11 @@
         try {
             const response = await fetch('cart_manager.php?action=clear', { method: 'POST' });
             const data = await response.json();
-            if (data.status === 'success') { updateCart(); }
+            if (data.status === 'success') { await updateCart(); }
         } catch (error) { console.error('Erro ao limpar sacola:', error); }
     }
 
-    // --- NOVO: Funções de Incrementar/Decrementar ---
+    // --- Funções de Incrementar/Decrementar ---
 
     /**
      * Adiciona 1 item (chama a ação 'add' existente)
@@ -95,7 +95,7 @@
      * Remove 1 item (chama a nova ação 'decrease_one')
      */
     async function decrementCartItem(produtoId) {
-         try {
+          try {
             const response = await fetch('cart_manager.php?action=decrease_one', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -144,7 +144,7 @@
                      });
                  }
              });
-         }
+        }
 
         // --- Lógica do Header (Dropdown Minha Conta Desktop) ---
         const accountTrigger = document.getElementById('minha-conta');
@@ -184,57 +184,60 @@
         // --- Lógica do Header (Sticky/Hide on Scroll) ---
         const headerTop = document.querySelector('.header-top');
         let lastScrollTop = 0;
-         if (headerTop) {
-             window.addEventListener('scroll', function() {
-                 let currentScrollTop = window.pageYOffset || document.documentElement.scrollTop;
-                 if (currentScrollTop <= 5) { headerTop.classList.remove('header-top-hidden');
-                 } else if (currentScrollTop > lastScrollTop) { headerTop.classList.add('header-top-hidden');
-                 } else { headerTop.classList.add('header-top-hidden'); }
-                 lastScrollTop = currentScrollTop <= 0 ? 0 : currentScrollTop;
-             }, false);
-         }
+          if (headerTop) {
+              window.addEventListener('scroll', function() {
+                  let currentScrollTop = window.pageYOffset || document.documentElement.scrollTop;
+                  if (currentScrollTop <= 5) { headerTop.classList.remove('header-top-hidden');
+                  } else if (currentScrollTop > lastScrollTop) { headerTop.classList.add('header-top-hidden');
+                  } else { headerTop.classList.add('header-top-hidden'); }
+                  lastScrollTop = currentScrollTop <= 0 ? 0 : currentScrollTop;
+              }, false);
+          }
 
         // --- Lógica de Abertura/Fechamento de Modais ---
 
-        // Modal de Login
-        const showModalBtnHeader = document.getElementById('show-login-modal'); // Botão genérico
+        // Modal de Login (Abertura pelo Botão "Minha Conta" no header)
+        const showModalBtnHeader = document.getElementById('show-login-modal');
         const loginModalHeader = document.getElementById('login-modal');
         if(showModalBtnHeader && loginModalHeader) {
-             showModalBtnHeader.addEventListener('click', function(e) { e.preventDefault(); loginModalHeader.classList.add('modal-open'); });
+              showModalBtnHeader.addEventListener('click', function(e) { e.preventDefault(); loginModalHeader.classList.add('modal-open'); });
         }
 
-        // Modal do Carrinho
+        // Modal do Carrinho (Abertura pelo Ícone de Sacola)
         const cartTriggerBtn = document.getElementById('cart-trigger-btn');
         if (cartTriggerBtn) { cartTriggerBtn.addEventListener('click', openCart); }
+        // Se o overlay for o do carrinho (ID: cart-overlay)
         if (cartOverlay) { cartOverlay.addEventListener('click', closeCart); }
 
 
         // ==========================================================
-        // CORREÇÃO: DELEGAÇÃO DE EVENTOS GLOBAL
+        // DELEGAÇÃO DE EVENTOS GLOBAL (Para cliques)
         // ==========================================================
-         document.addEventListener('click', function(e) {
+          document.addEventListener('click', function(e) {
 
-            // --- CORREÇÃO: Botão de fechar MODAL (Login, Info, Delete) ---
-            const modalCloseButton = e.target.closest('.modal-close[data-dismiss="modal"]');
+            // --- CORREÇÃO: Botão de fechar MODAL (Login, Info, Delete, Carrinho) ---
+            // Procura por [data-dismiss="modal"] em qualquer lugar.
+            const modalCloseButton = e.target.closest('[data-dismiss="modal"]');
+
             if (modalCloseButton) {
                 e.preventDefault();
-                modalCloseButton.closest('.modal-overlay').classList.remove('modal-open');
-            }
 
-            // --- CORREÇÃO: Botão de fechar CARRINHO (Seta ou "Continuar Comprando") ---
-            // Procura pelo ID ou pelo atributo data-dismiss="modal"
-            const cartCloseTrigger = e.target.closest('#cart-close-btn') ||
-                                     e.target.closest('#cart-continue-shopping') ||
-                                     (e.target.closest('[data-dismiss="modal"]') && e.target.closest('#cart-modal'));
-
-            if (cartCloseTrigger) {
-                 e.preventDefault();
-                 closeCart();
+                // Se o botão está dentro do CART MODAL
+                if (modalCloseButton.closest('#cart-modal')) {
+                    closeCart();
+                } else if (modalCloseButton.closest('.modal-overlay')) {
+                    // Se o botão está dentro de outro modal overlay (Login, Info, Delete)
+                    modalCloseButton.closest('.modal-overlay').classList.remove('modal-open');
+                }
             }
 
             // Clicar FORA do modal-content (mas dentro do overlay)
             if (e.target.classList.contains('modal-overlay')) {
-                e.target.classList.remove('modal-open');
+                // Se for o overlay do carrinho (já tratado pelo listener específico cartOverlay.addEventListener('click', closeCart);)
+                // Se for outro modal overlay:
+                if (e.target.id !== 'cart-overlay') {
+                    e.target.classList.remove('modal-open');
+                }
             }
 
             // --- Delegação de Eventos (Itens da Sacola) ---
@@ -253,7 +256,7 @@
                  clearCart();
              }
 
-             // --- NOVO: Botão de Incrementar (+) ---
+             // Botão de Incrementar (+)
              const increaseButton = e.target.closest('.cart-qty-increase');
              if (increaseButton) {
                  e.preventDefault();
@@ -261,14 +264,14 @@
                  incrementCartItem(id);
              }
 
-             // --- NOVO: Botão de Decrementar (-) ---
+             // Botão de Decrementar (-)
              const decreaseButton = e.target.closest('.cart-qty-decrease');
              if (decreaseButton) {
                  e.preventDefault();
                  const id = decreaseButton.getAttribute('data-id');
                  decrementCartItem(id);
              }
-         });
+          });
 
         // Carrega o carrinho quando a página abre
         updateCart();
@@ -276,20 +279,18 @@
     }); // Fim do DOMContentLoaded
 
 
-    // --- LÓGICA JQUERY (Modais de Info/Delete) ---
-    // (Mantido em JQuery, pois já estava funcionando)
+    // --- LÓGICA JQUERY (Modal de Delete) ---
     $(document).ready(function(){
 
         // Modal de Informação/Erro (usado por erros de DB)
-        const infoModal = $('#info-modal');
-        // (Listener de fechar já está coberto pelo [data-dismiss="modal"] acima)
+        // O fechamento já está coberto pela delegação de eventos [data-dismiss="modal"]
 
         // Modal de Confirmação de Exclusão (usado em enderecos.php)
         const deleteModal = $('#delete-confirm-modal');
         if (deleteModal.length) {
             let deleteUrlToConfirm = null;
 
-            // 1. Clicar em "Excluir"
+            // 1. Clicar em "Excluir" (na página de endereços)
             $(document).on('click', '.address-actions a.delete', function(e) { // Delegado
                 e.preventDefault();
                 deleteUrlToConfirm = $(this).attr('href');

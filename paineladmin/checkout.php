@@ -15,37 +15,81 @@ $message_type = ''; // success, error, info, warning
 $edit_pagamento = null; // Para carregar dados no form de edição/adição
 $is_editing_pagamento = false;
 $pixup_settings = []; // Array para carregar as configs da API
+$zeroone_settings = [];
+$gateway_ativo = 'pixup'; // Default
 
 // ==========================================================
-// LÓGICA CRUD: GATEWAY PIXUP (APENAS SALVAR/EDITAR)
+// LÓGICA CRUD: GATEWAY PIXUP
 // ==========================================================
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['salvar_pixup'])) {
     try {
         $pdo->beginTransaction();
         $sql = "UPDATE config_api SET valor = :valor, atualizado_em = NOW() WHERE chave = :chave";
         $stmt = $pdo->prepare($sql);
-        $chaves_pixup = ['pixup_client_id', 'pixup_client_secret', 'pixup_postback_url'];
+
+        // CHAVES PIXUP CORRIGIDAS: Removido 'pixup_postback_url'
+        $chaves_pixup = ['pixup_client_id', 'pixup_client_secret'];
 
         foreach ($chaves_pixup as $chave) {
             if (isset($_POST[$chave])) {
-                 $valor = trim($_POST[$chave]);
-                 if ($chave === 'pixup_client_secret' && empty($valor)) {
+                $valor = trim($_POST[$chave]);
+                // Se a chave for a 'secret' e o campo veio vazio, não atualiza (mantém o valor existente)
+                if ($chave === 'pixup_client_secret' && empty($valor)) {
                     $check_sql = "SELECT valor FROM config_api WHERE chave = :chave";
                     $check_stmt = $pdo->prepare($check_sql);
                     $check_stmt->execute([':chave' => $chave]);
                     $existing_secret = $check_stmt->fetchColumn();
                     if (!empty($existing_secret)) {
-                       continue;
+                        continue; // Pula a atualização desta chave
                     }
-                 }
-                 $stmt->execute([':valor' => $valor, ':chave' => $chave]);
+                }
+                $stmt->execute([':valor' => $valor, ':chave' => $chave]);
             }
         }
+
+        // NOVO: Salva a configuração de Gateway Ativo
+        $gateway_ativo_post = trim($_POST['gateway_ativo'] ?? 'pixup');
+        $stmt->execute([':valor' => $gateway_ativo_post, ':chave' => 'checkout_gateway_ativo']);
+
         $pdo->commit();
-        $message = "Configurações do Gateway PixUp salvas!"; $message_type = "success";
+        $message = "Configurações do Gateway PixUp e Gateway Ativo salvas!"; $message_type = "success";
     } catch (PDOException $e) {
         $pdo->rollBack();
         $message = "Erro ao salvar config. do gateway: " . $e->getMessage(); $message_type = "error";
+    }
+    $_SESSION['flash_message'] = $message;
+    $_SESSION['flash_type'] = $message_type;
+    header("Location: checkout.php#tab-gateway"); exit;
+}
+
+// ==========================================================
+// LÓGICA CRUD: GATEWAY ZEROONEPAY
+// ==========================================================
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['salvar_zeroone'])) {
+    try {
+        $pdo->beginTransaction();
+        $sql = "UPDATE config_api SET valor = :valor, atualizado_em = NOW() WHERE chave = :chave";
+        $stmt = $pdo->prepare($sql);
+
+        // CHAVES DO ZERO ONE PAY
+        $chaves_zeroone = ['zeroone_api_token', 'zeroone_api_url', 'zeroone_offer_hash', 'zeroone_product_hash'];
+
+        foreach ($chaves_zeroone as $chave) {
+            if (isset($_POST[$chave])) {
+                $valor = trim($_POST[$chave]);
+                $stmt->execute([':valor' => $valor, ':chave' => $chave]);
+            }
+        }
+
+        // Salva a configuração de Gateway Ativo
+        $gateway_ativo_post = trim($_POST['gateway_ativo'] ?? 'zeroone');
+        $stmt->execute([':valor' => $gateway_ativo_post, ':chave' => 'checkout_gateway_ativo']);
+
+        $pdo->commit();
+        $message = "Configurações do Gateway Zero One Pay salvas!"; $message_type = "success";
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        $message = "Erro ao salvar config. do gateway Zero One Pay: " . $e->getMessage(); $message_type = "error";
     }
     $_SESSION['flash_message'] = $message;
     $_SESSION['flash_type'] = $message_type;
@@ -66,9 +110,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['salvar_pagamento'])) {
     $ativo = isset($_POST['ativo']);
 
     if (empty($nome) || empty($tipo)) {
-         $message = "Erro: Nome e Tipo são obrigatórios."; $message_type = "error";
+          $message = "Erro: Nome e Tipo são obrigatórios."; $message_type = "error";
     } elseif (!empty($config_json) && json_decode($config_json) === null && $config_json !== '') {
-         $message = "Erro: O campo 'Config JSON' contém um JSON inválido."; $message_type = "error";
+          $message = "Erro: O campo 'Config JSON' contém um JSON inválido."; $message_type = "error";
     } else {
         try {
             if ($id) { // UPDATE
@@ -147,9 +191,42 @@ if (isset($_GET['edit_pagamento'])) {
 
 // --- LEITURA DE DADOS PARA EXIBIÇÃO ---
 try {
-    // 1. Ler configs do Gateway
-    $stmt_pixup = $pdo->query("SELECT id, chave, valor, descricao, atualizado_em FROM config_api WHERE chave LIKE 'pixup_%' ORDER BY id ASC");
-    $pixup_settings = $stmt_pixup->fetchAll(PDO::FETCH_ASSOC);
+    // 1. Ler configs do Gateway (TODOS)
+    $stmt_api = $pdo->query("SELECT id, chave, valor, descricao, atualizado_em FROM config_api WHERE chave LIKE 'pixup_%' OR chave LIKE 'zeroone_%' OR chave = 'checkout_gateway_ativo' ORDER BY chave ASC");
+    $all_api_settings = $stmt_api->fetchAll(PDO::FETCH_ASSOC);
+
+    // Organiza as configurações por Gateway e a chave ativa
+    $pixup_settings_db = []; // Dados do DB
+    $zeroone_settings_db = []; // Dados do DB
+    $gateway_ativo = 'pixup'; // Default
+
+    foreach($all_api_settings as $setting) {
+        if ($setting['chave'] === 'checkout_gateway_ativo') {
+            $gateway_ativo = $setting['valor'];
+            continue;
+        }
+        // REMOVIDO: 'pixup_postback_url' não é mais lido
+        if (strpos($setting['chave'], 'pixup_') === 0 && $setting['chave'] !== 'pixup_postback_url') {
+            $pixup_settings_db[$setting['chave']] = $setting;
+        } elseif (strpos($setting['chave'], 'zeroone_') === 0) {
+            $zeroone_settings_db[$setting['chave']] = $setting;
+        }
+    }
+
+    // Garantir que as chaves existam para preencher o formulário PixUp
+    $pixup_settings = array_merge([
+        'pixup_client_id' => ['valor' => '', 'descricao' => 'Client ID da PixUp'],
+        'pixup_client_secret' => ['valor' => '', 'descricao' => 'Client Secret da PixUp'],
+    ], $pixup_settings_db);
+
+    // Garantir que as chaves existam para preencher o formulário Zero One Pay
+    $zeroone_settings = array_merge([
+        'zeroone_api_token' => ['valor' => '', 'descricao' => 'Token de API do Zero One Pay'],
+        'zeroone_api_url' => ['valor' => 'https://api.zeroonepay.com.br/api', 'descricao' => 'Endpoint Base'],
+        'zeroone_offer_hash' => ['valor' => '', 'descricao' => 'Offer Hash (Oferta Padrão)'],
+        'zeroone_product_hash' => ['valor' => '', 'descricao' => 'Product Hash (Produto Padrão)'],
+    ], $zeroone_settings_db);
+
 
     // 2. Ler Formas de Pagamento
     $stmt_pag = $pdo->query("SELECT * FROM formas_pagamento ORDER BY nome ASC");
@@ -160,7 +237,17 @@ try {
         $message .= " Erro ao carregar dados: " . $e->getMessage();
         $message_type = "error";
     }
-    $pixup_settings = [];
+    // Preenche com padrões se a query falhar
+    $pixup_settings = [
+        'pixup_client_id' => ['valor' => '', 'descricao' => 'Client ID da PixUp'],
+        'pixup_client_secret' => ['valor' => '', 'descricao' => 'Client Secret da PixUp'],
+    ];
+    $zeroone_settings = [
+        'zeroone_api_token' => ['valor' => '', 'descricao' => 'Token de API do Zero One Pay'],
+        'zeroone_api_url' => ['valor' => 'https://api.zeroonepay.com.br/api', 'descricao' => 'Endpoint Base'],
+        'zeroone_offer_hash' => ['valor' => '', 'descricao' => 'Offer Hash (Oferta Padrão)'],
+        'zeroone_product_hash' => ['valor' => '', 'descricao' => 'Product Hash (Produto Padrão)'],
+    ];
     $all_pagamento = [];
 }
 
@@ -181,8 +268,8 @@ $current_page = basename($_SERVER['PHP_SELF']);
 
     <style>
         /* ==========================================================
-           CSS COMPLETO DO PAINEL ADMIN (Com Abas)
-           ========================================================== */
+            CSS COMPLETO DO PAINEL ADMIN (Base no produtos.php)
+            ========================================================== */
         :root {
             --primary-color: #4a69bd; --secondary-color: #6a89cc; --text-color: #f9fafb;
             --light-text-color: #9ca3af; --border-color: rgba(255, 255, 255, 0.1); --background-color: #111827;
@@ -224,11 +311,18 @@ $current_page = basename($_SERVER['PHP_SELF']);
         .tab-pane .crud-section:last-child { margin-bottom: 0; }
         .crud-section h3 { font-size: 1.25rem; color: var(--text-color); margin-bottom: 1.25rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border-color); font-weight: 600; }
         .form-container, .list-container { background: var(--glass-background); padding: 1.5rem 2rem; border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--box-shadow); margin-bottom: 2rem; backdrop-filter: blur(5px); }
-        .tab-pane .crud-section:first-child .form-container,
-        .tab-pane .crud-section:first-child .list-container {
+        /* Remove borda superior do primeiro form/lista dentro de uma tab */
+        .tab-content-wrapper > .tab-pane > .crud-section:first-child .form-container,
+        .tab-content-wrapper > .tab-pane > .crud-section:first-child .list-container {
              border-top-left-radius: 0;
              border-top-right-radius: 0;
         }
+        /* Ajuste para abas internas */
+        #gateway-config-tabs .tab-pane:first-child .form-container,
+        #gateway-config-tabs .tab-pane {
+            border-top-left-radius: 0;
+        }
+
         .form-container h4 { font-size: 1.1rem; color: var(--primary-color); margin-bottom: 1.25rem; font-weight: 600; }
 
         /* --- Formulários --- */
@@ -273,6 +367,9 @@ $current_page = basename($_SERVER['PHP_SELF']);
         .message.info { background-color: var(--info-bg); color: var(--info-text); border-color: rgba(8, 66, 152, 0.5); }
         .message.warning { background-color: var(--warning-bg); color: var(--warning-text); border-color: rgba(255,193,7,0.5); }
 
+        /* --- Modal (Necessário para o JS de menu) --- */
+        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 2000; }
+
         /* --- Mobile / Responsivo --- */
         .menu-toggle { display: none; position: fixed; top: 1rem; left: 1rem; z-index: 1003; cursor: pointer; padding: 8px; background-color: var(--sidebar-color); border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--box-shadow);}
         .menu-toggle svg { width: 20px; height: 20px; color: var(--text-color); display: block; }
@@ -308,8 +405,9 @@ $current_page = basename($_SERVER['PHP_SELF']);
             .tab-navigation { flex-wrap: wrap; }
             .tab-button { width: 100%; border-radius: var(--border-radius); margin-bottom: 0.5rem; }
             .tab-button.active { border-radius: var(--border-radius); }
-            .tab-pane .crud-section:first-child .form-container,
-            .tab-pane .crud-section:first-child .list-container {
+            /* Correção para borda em mobile */
+            .tab-content-wrapper > .tab-pane > .crud-section:first-child .form-container,
+            .tab-content-wrapper > .tab-pane > .crud-section:first-child .list-container {
                  border-top-left-radius: var(--border-radius);
                  border-top-right-radius: var(--border-radius);
             }
@@ -343,103 +441,148 @@ $current_page = basename($_SERVER['PHP_SELF']);
         <?php endif; ?>
 
         <div class="tab-navigation">
-            <button class="tab-button active" data-tab-target="#tab-gateway">Gateway (PixUp)</button>
+            <button class="tab-button" data-tab-target="#tab-gateway">Gateway (Pix)</button>
             <button class="tab-button" data-tab-target="#tab-pagamentos">Formas de Pagamento</button>
         </div>
 
         <div class="tab-content-wrapper">
 
-            <div class="tab-pane active" id="tab-gateway">
+            <div class="tab-pane" id="tab-gateway">
                 <div class="crud-section" id="form-gateway">
-                     <h3>Configurações do Gateway (PixUp)</h3>
-                     <div class="form-container">
-                         <h4>Chaves da API (Tabela: config_api)</h4>
-                         <form action="checkout.php#tab-gateway" method="POST">
-                             <?php if (empty($pixup_settings)): ?>
-                                 <p style="color: var(--error-text);">Erro: Não foi possível carregar as chaves da tabela 'config_api'.</p>
-                             <?php else: ?>
-                                 <?php foreach ($pixup_settings as $setting): ?>
-                                     <div class="form-group">
-                                         <label for="<?php echo $setting['chave']; ?>">
-                                             <?php echo htmlspecialchars($setting['descricao']); ?> (Chave: <?php echo $setting['chave']; ?>)
-                                         </label>
-                                         <?php
-                                         $current_db_value = '';
-                                         foreach ($pixup_settings as $s) {
-                                             if ($s['chave'] === $setting['chave']) { $current_db_value = $s['valor']; break; }
-                                         }
-                                         $current_value_for_form = htmlspecialchars($current_db_value);
-                                         $input_type = ($setting['chave'] == 'pixup_client_secret') ? 'password' : 'text';
-                                         $placeholder = ($setting['chave'] == 'pixup_client_secret') ? 'Mantenha em branco para não alterar' : '';
-                                         $required = ($setting['chave'] != 'pixup_client_secret');
-                                         $autocomplete = ($setting['chave'] == 'pixup_client_secret') ? 'new-password' : 'off';
-                                         ?>
-                                         <input type="<?php echo $input_type; ?>"
-                                                id="<?php echo $setting['chave']; ?>"
-                                                name="<?php echo $setting['chave']; ?>"
-                                                value="<?php echo $current_value_for_form; ?>"
-                                                placeholder="<?php echo $placeholder; ?>"
-                                                autocomplete="<?php echo $autocomplete; ?>"
-                                                <?php echo $required ? 'required' : ''; ?>
-                                         >
-                                     </div>
-                                 <?php endforeach; ?>
-                                  <button type="submit" name="salvar_pixup" class="update">Salvar Alterações do Gateway</button>
-                             <?php endif; ?>
-                         </form>
-                     </div>
+                    <h3>Configuração de Gateways de Pagamento</h3>
+                    <div class="form-container">
+
+                        <div class="form-group" style="border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 1.5rem;">
+                             <h4>Gateway Ativo para o Checkout do Cliente</h4>
+                             <label for="gateway_ativo_select">Gateway Selecionado:</label>
+                             <select id="gateway_ativo_select" name="gateway_ativo_select">
+                                 <option value="pixup" <?php echo ($gateway_ativo == 'pixup') ? 'selected' : ''; ?>>PixUp</option>
+                                 <option value="zeroone" <?php echo ($gateway_ativo == 'zeroone') ? 'selected' : ''; ?>>Zero One Pay</option>
+                             </select>
+                             <p style="margin-top: 0.5rem; color: var(--warning-text); font-size: 0.85em;">**Atenção:** Mudar aqui define qual API será usada para gerar o PIX no lado do cliente.</p>
+                        </div>
+
+                        <div class="tab-navigation" style="padding-left: 0;" id="internal-tabs-gateway">
+                            <button class="tab-button" data-tab-target="#gateway-pixup-config">PixUp</button>
+                            <button class="tab-button" data-tab-target="#gateway-zeroone-config">Zero One Pay</button>
+                        </div>
+
+                        <div class="tab-content-wrapper" id="gateway-config-tabs">
+
+                            <div class="tab-pane" id="gateway-pixup-config">
+                                <div class="form-container" style="border-top-left-radius: 0; border-top-right-radius: 0;">
+                                    <h4>Chaves da API PixUp (Tabela: config_api)</h4>
+                                    <form action="checkout.php#tab-gateway" method="POST" class="gateway-config-form">
+                                        <input type="hidden" name="salvar_pixup" value="1">
+                                        <input type="hidden" name="gateway_ativo" id="pixup_gateway_ativo" value="<?php echo htmlspecialchars($gateway_ativo); ?>">
+
+                                        <div class="form-group">
+                                            <label for="pixup_client_id"><?php echo htmlspecialchars($pixup_settings['pixup_client_id']['descricao']); ?> (Chave: pixup_client_id)</label>
+                                            <input type="text" id="pixup_client_id" name="pixup_client_id" value="<?php echo htmlspecialchars($pixup_settings['pixup_client_id']['valor'] ?? ''); ?>" required>
+                                        </div>
+
+                                        <div class="form-group">
+                                            <label for="pixup_client_secret"><?php echo htmlspecialchars($pixup_settings['pixup_client_secret']['descricao']); ?> (Chave: pixup_client_secret)</label>
+                                            <input type="password" id="pixup_client_secret" name="pixup_client_secret" placeholder="Mantenha em branco para não alterar" autocomplete="new-password">
+                                            <?php if (!empty($pixup_settings['pixup_client_secret']['valor'] ?? '')): ?>
+                                                <p style="color: var(--light-text-color); font-size: 0.8em; margin-top: 0.5rem;">Valor armazenado. Deixe em branco para manter.</p>
+                                            <?php endif; ?>
+                                        </div>
+
+                                        <button type="submit" class="update">Salvar Configurações PixUp</button>
+                                    </form>
+                                </div>
+                            </div>
+
+                            <div class="tab-pane" id="gateway-zeroone-config">
+                                <div class="form-container" style="border-top-left-radius: 0; border-top-right-radius: 0;">
+                                    <h4>Chaves da API Zero One Pay (Tabela: config_api)</h4>
+                                    <form action="checkout.php#tab-gateway" method="POST" class="gateway-config-form">
+                                        <input type="hidden" name="salvar_zeroone" value="1">
+                                        <input type="hidden" name="gateway_ativo" id="zeroone_gateway_ativo" value="<?php echo htmlspecialchars($gateway_ativo); ?>">
+
+                                        <div class="form-group">
+                                            <label for="zeroone_api_token"><?php echo htmlspecialchars($zeroone_settings['zeroone_api_token']['descricao']); ?> (Chave: zeroone_api_token)</label>
+                                            <input type="text" id="zeroone_api_token" name="zeroone_api_token" value="<?php echo htmlspecialchars($zeroone_settings['zeroone_api_token']['valor'] ?? ''); ?>" required>
+                                        </div>
+
+                                        <div class="form-group">
+                                            <label for="zeroone_api_url"><?php echo htmlspecialchars($zeroone_settings['zeroone_api_url']['descricao']); ?> (Chave: zeroone_api_url)</label>
+                                            <input type="text" id="zeroone_api_url" name="zeroone_api_url" value="<?php echo htmlspecialchars($zeroone_settings['zeroone_api_url']['valor'] ?? 'https://api.zeroonepay.com.br/api'); ?>" required>
+                                        </div>
+
+                                        <div class="form-group">
+                                            <label for="zeroone_offer_hash"><?php echo htmlspecialchars($zeroone_settings['zeroone_offer_hash']['descricao']); ?> (Chave: zeroone_offer_hash)</label>
+                                            <input type="text" id="zeroone_offer_hash" name="zeroone_offer_hash" value="<?php echo htmlspecialchars($zeroone_settings['zeroone_offer_hash']['valor'] ?? ''); ?>" required>
+                                        </div>
+
+                                        <div class="form-group">
+                                            <label for="zeroone_product_hash"><?php echo htmlspecialchars($zeroone_settings['zeroone_product_hash']['descricao']); ?> (Chave: zeroone_product_hash)</label>
+                                            <input type="text" id="zeroone_product_hash" name="zeroone_product_hash" value="<?php echo htmlspecialchars($zeroone_settings['zeroone_product_hash']['valor'] ?? ''); ?>" required>
+                                        </div>
+
+                                        <button type="submit" class="update">Salvar Configurações Zero One Pay</button>
+                                    </form>
+                                </div>
+                            </div>
+
+                        </div>
+
+                    </div>
                 </div>
-            </div> <div class="tab-pane" id="tab-pagamentos">
+            </div>
+
+            <div class="tab-pane" id="tab-pagamentos">
                 <div class="crud-section" id="form-pagamento">
-                     <h3><?php echo $is_editing_pagamento ? 'Editar Forma de Pagamento' : 'Adicionar Nova Forma de Pagamento'; ?></h3>
-                     <div class="form-container">
-                         <form action="checkout.php#tab-pagamentos" method="POST">
-                             <?php if ($is_editing_pagamento): ?>
-                                 <input type="hidden" name="pag_id" value="<?php echo $edit_pagamento['id']; ?>">
-                             <?php endif; ?>
+                    <h3><?php echo $is_editing_pagamento ? 'Editar Forma de Pagamento' : 'Adicionar Nova Forma de Pagamento'; ?></h3>
+                    <div class="form-container">
+                        <form action="checkout.php#tab-pagamentos" method="POST">
+                            <?php if ($is_editing_pagamento): ?>
+                                <input type="hidden" name="pag_id" value="<?php echo $edit_pagamento['id']; ?>">
+                            <?php endif; ?>
 
-                             <div class="form-grid">
-                                 <div class="form-group">
-                                     <label for="nome_pag">Nome (Ex: Pix, Cartão de Crédito)</label>
-                                     <input type="text" id="nome_pag" name="nome" value="<?php echo htmlspecialchars($edit_pagamento['nome'] ?? ''); ?>" required>
-                                 </div>
-                                 <div class="form-group">
-                                     <label for="tipo_pag">Tipo</label>
-                                     <select id="tipo_pag" name="tipo" required>
-                                         <option value="pix" <?php echo (($edit_pagamento['tipo'] ?? '') == 'pix') ? 'selected' : ''; ?>>Pix</option>
-                                         <option value="cartao_credito" <?php echo (($edit_pagamento['tipo'] ?? '') == 'cartao_credito') ? 'selected' : ''; ?>>Cartão de Crédito</option>
-                                         <option value="boleto" <?php echo (($edit_pagamento['tipo'] ?? '') == 'boleto') ? 'selected' : ''; ?>>Boleto</option>
-                                         <option value="outro" <?php echo (($edit_pagamento['tipo'] ?? '') == 'outro') ? 'selected' : ''; ?>>Outro</option>
-                                     </select>
-                                 </div>
-                             </div>
-                             <div class="form-group">
-                                 <label for="instrucoes_pag">Instruções (Ex: Chave pix: 123.456...)</label>
-                                 <textarea id="instrucoes_pag" name="instrucoes"><?php echo htmlspecialchars($edit_pagamento['instrucoes'] ?? ''); ?></textarea>
-                             </div>
-                             <div class="form-group">
-                                 <label for="config_json">Config JSON (Avançado - Ex: chaves de API)</label>
-                                 <textarea id="config_json" name="config_json" class="json-input" placeholder='{ "chave_api": "...", "client_id": "..." }'><?php echo htmlspecialchars($edit_pagamento['config_json'] ?? ''); ?></textarea>
-                             </div>
-                             <div class="form-group-check" style="padding-top: 0;">
-                                 <input type="checkbox" id="ativo_pag" name="ativo" value="1"
-                                     <?php
-                                         $isChecked = ($is_editing_pagamento && !empty($edit_pagamento['ativo'])) || !$is_editing_pagamento;
-                                         echo $isChecked ? 'checked' : '';
-                                     ?>>
-                                 <label for="ativo_pag">Ativo (Disponível no checkout)</label>
-                             </div>
-                             <button type="submit" name="salvar_pagamento" class="<?php echo $is_editing_pagamento ? 'update' : ''; ?>">
-                                 <?php echo $is_editing_pagamento ? 'Salvar Alterações' : 'Adicionar Pagamento'; ?>
-                             </button>
-                             <?php if ($is_editing_pagamento): ?>
-                                 <a href="checkout.php#tab-pagamentos" class="cancel">Cancelar Edição</a>
-                             <?php endif; ?>
-                         </form>
-                     </div>
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label for="nome_pag">Nome (Ex: Pix, Cartão de Crédito)</label>
+                                    <input type="text" id="nome_pag" name="nome" value="<?php echo htmlspecialchars($edit_pagamento['nome'] ?? ''); ?>" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="tipo_pag">Tipo</label>
+                                    <select id="tipo_pag" name="tipo" required>
+                                        <option value="pix" <?php echo (($edit_pagamento['tipo'] ?? '') == 'pix') ? 'selected' : ''; ?>>Pix</option>
+                                        <option value="cartao_credito" <?php echo (($edit_pagamento['tipo'] ?? '') == 'cartao_credito') ? 'selected' : ''; ?>>Cartão de Crédito</option>
+                                        <option value="boleto" <?php echo (($edit_pagamento['tipo'] ?? '') == 'boleto') ? 'selected' : ''; ?>>Boleto</option>
+                                        <option value="outro" <?php echo (($edit_pagamento['tipo'] ?? '') == 'outro') ? 'selected' : ''; ?>>Outro</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="instrucoes_pag">Instruções (Ex: Chave pix: 123.456...)</label>
+                                <textarea id="instrucoes_pag" name="instrucoes"><?php echo htmlspecialchars($edit_pagamento['instrucoes'] ?? ''); ?></textarea>
+                            </div>
+                            <div class="form-group">
+                                <label for="config_json">Config JSON (Avançado - Ex: chaves de API)</label>
+                                <textarea id="config_json" name="config_json" class="json-input" placeholder='{ "chave_api": "...", "client_id": "..." }'><?php echo htmlspecialchars($edit_pagamento['config_json'] ?? ''); ?></textarea>
+                            </div>
+                            <div class="form-group-check" style="padding-top: 0;">
+                                <input type="checkbox" id="ativo_pag" name="ativo" value="1"
+                                    <?php
+                                        $isChecked = ($is_editing_pagamento && !empty($edit_pagamento['ativo'])) || !$is_editing_pagamento;
+                                        echo $isChecked ? 'checked' : '';
+                                    ?>>
+                                <label for="ativo_pag">Ativo (Disponível no checkout)</label>
+                            </div>
+                            <button type="submit" name="salvar_pagamento" class="<?php echo $is_editing_pagamento ? 'update' : ''; ?>">
+                                <?php echo $is_editing_pagamento ? 'Salvar Alterações' : 'Adicionar Pagamento'; ?>
+                            </button>
+                            <?php if ($is_editing_pagamento): ?>
+                                <a href="checkout.php#tab-pagamentos" class="cancel">Cancelar Edição</a>
+                            <?php endif; ?>
+                        </form>
+                    </div>
                 </div>
 
-                 <div class="crud-section" id="list-pagamentos">
+                <div class="crud-section" id="list-pagamentos">
                     <h3>Formas de Pagamento Cadastradas</h3>
                     <div class="list-container">
                         <?php if (empty($all_pagamento)): ?>
@@ -476,22 +619,25 @@ $current_page = basename($_SERVER['PHP_SELF']);
                             </table>
                         <?php endif; ?>
                     </div>
-                 </div>
-            </div> </div> </main>
+                </div>
+            </div>
+        </div>
+    </main>
 
     <script>
         // --- JavaScript para Partículas ---
+        // MANTIDO: Inicializa a biblioteca particlesJS para o fundo animado
         particlesJS('particles-js', {"particles":{"number":{"value":60,"density":{"enable":true,"value_area":800}},"color":{"value":"#4a69bd"},"shape":{"type":"circle"},"opacity":{"value":0.4,"random":false},"size":{"value":3,"random":true},"line_linked":{"enable":true,"distance":150,"color":"#ffffff","opacity":0.1,"width":1},"move":{"enable":true,"speed":1.5,"direction":"none","random":false,"straight":false,"out_mode":"out","bounce":false}},"interactivity":{"detect_on":"canvas","events":{"onhover":{"enable":true,"mode":"repulse"},"onclick":{"enable":true,"mode":"push"},"resize":true}},"retina_detect":true});
 
-        // --- JavaScript Específico da Página ---
+        // --- JavaScript Específico da Página (Checkout) ---
         document.addEventListener('DOMContentLoaded', () => {
-             // --- Lógica de Menu e Perfil REMOVIDA ---
+            // A Lógica de Menu, Perfil e Submenus foi removida, pois está centralizada no admin_sidebar.php
 
-             // --- Lógica das ABAS (TABS) ---
-             const tabButtons = document.querySelectorAll('.tab-navigation .tab-button');
-             const tabPanes = document.querySelectorAll('.tab-content-wrapper .tab-pane');
+            // --- Lógica das ABAS (TABS) - (Principal) ---
+            const tabButtons = document.querySelectorAll('main > .tab-navigation .tab-button');
+            const tabPanes = document.querySelectorAll('main > .tab-content-wrapper > .tab-pane');
 
-             tabButtons.forEach(button => {
+            tabButtons.forEach(button => {
                 button.addEventListener('click', (e) => {
                     e.preventDefault();
                     tabButtons.forEach(btn => btn.classList.remove('active'));
@@ -504,70 +650,121 @@ $current_page = basename($_SERVER['PHP_SELF']);
                         targetPane.classList.add('active');
                     }
 
-                    const newUrl = window.location.pathname + targetPaneId; // Ex: checkout.php#tab-pagamentos
+                    // Limpa a query string (se houver) e define o hash da aba
+                    const newUrl = window.location.pathname + targetPaneId;
                     history.pushState(null, null, newUrl);
                 });
-             });
+            });
 
-             // --- Lógica para Ancoragem e Abas ---
-             const urlParams = new URLSearchParams(window.location.search);
-             const editPagamentoId = urlParams.get('edit_pagamento');
-             const urlHash = window.location.hash; // Ex: #tab-pagamentos ou #form-pagamento
+            // --- Lógica das ABAS (TABS) - (Internas Gateway) ---
+            const internalTabButtons = document.querySelectorAll('#internal-tabs-gateway .tab-button');
+            const internalTabPanes = document.querySelectorAll('#gateway-config-tabs > .tab-pane');
 
-             function activateTabFromHash(hash) {
-                 let targetPane = null;
-                 let elementToScroll = null;
+            internalTabButtons.forEach(button => {
+                button.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    internalTabButtons.forEach(btn => btn.classList.remove('active'));
+                    internalTabPanes.forEach(pane => pane.classList.remove('active'));
 
-                 if (hash.startsWith('#tab-')) {
-                     targetPane = document.querySelector(hash);
-                     elementToScroll = targetPane;
-                 } else if (hash) { // Se for um hash de âncora (ex: #form-pagamento)
-                     const targetElement = document.querySelector(hash);
-                     if (targetElement) {
-                         targetPane = targetElement.closest('.tab-pane');
-                         elementToScroll = targetElement;
-                     }
-                 }
+                    button.classList.add('active');
+                    const targetPaneId = button.getAttribute('data-tab-target');
+                    const targetPane = document.querySelector(targetPaneId);
+                    if (targetPane) {
+                        targetPane.classList.add('active');
+                    }
+                });
+            });
 
-                 if (targetPane) {
-                     const targetTabButton = document.querySelector(`.tab-button[data-tab-target="#${targetPane.id}"]`);
-                     if (targetTabButton && !targetTabButton.classList.contains('active')) {
-                         tabButtons.forEach(btn => btn.classList.remove('active'));
-                         tabPanes.forEach(pane => pane.classList.remove('active'));
-                         targetTabButton.classList.add('active');
-                         targetPane.classList.add('active');
-                     }
-                 } else {
-                      // Padrão: Se ?edit_pagamento=... está na URL, abre a aba de Pagamentos
-                      if (editPagamentoId) {
-                           document.querySelector('.tab-button[data-tab-target="#tab-pagamentos"]').click();
-                           elementToScroll = document.querySelector('#form-pagamento'); // Define o scroll para o form
-                      }
-                      // Se não, ativa a primeira aba
-                      else {
-                           const firstTabButton = document.querySelector('.tab-navigation .tab-button:first-child');
-                           const firstPane = document.querySelector('.tab-content-wrapper .tab-pane:first-child');
-                           if (firstTabButton && firstPane && !document.querySelector('.tab-button.active')) {
-                                firstTabButton.classList.add('active');
-                                firstPane.classList.add('active');
-                           }
-                      }
-                 }
+            // --- Lógica para Ancoragem e Abas ---
+            const urlParams = new URLSearchParams(window.location.search);
+            const editPagamentoId = urlParams.get('edit_pagamento');
+            const urlHash = window.location.hash;
 
-                 // Rola para a seção específica
-                 if (elementToScroll) {
-                     setTimeout(() => {
-                         const headerElement = elementToScroll.querySelector('h3') || elementToScroll.querySelector('h4') || elementToScroll;
-                         if(headerElement) {
+            function activateTabFromHash(hash) {
+                let targetPane = null;
+                let elementToScroll = null;
+
+                if (hash.startsWith('#tab-')) {
+                    targetPane = document.querySelector(hash);
+                    elementToScroll = targetPane;
+                } else if (hash) {
+                    const targetElement = document.querySelector(hash);
+                    if (targetElement) {
+                        targetPane = targetElement.closest('.tab-pane');
+                        elementToScroll = targetElement;
+                    }
+                }
+
+                if (targetPane) {
+                    // Ativa a aba principal
+                    const targetTabButton = document.querySelector(`main > .tab-navigation .tab-button[data-tab-target="#${targetPane.id}"]`);
+                    if (targetTabButton && !targetTabButton.classList.contains('active')) {
+                        tabButtons.forEach(btn => btn.classList.remove('active'));
+                        tabPanes.forEach(pane => pane.classList.remove('active'));
+                        targetTabButton.classList.add('active');
+                        targetPane.classList.add('active');
+                    }
+                } else {
+                    // Ativa a aba "Formas de Pagamento" se houver ?edit_pagamento na URL
+                    if (editPagamentoId) {
+                        const tabBtn = document.querySelector('.tab-button[data-tab-target="#tab-pagamentos"]');
+                        if(tabBtn) tabBtn.click();
+                        elementToScroll = document.querySelector('#form-pagamento');
+                    }
+                    // Padrão: Ativa a primeira aba principal
+                    else if (tabButtons.length > 0 && !document.querySelector('main > .tab-navigation .tab-button.active')) {
+                        tabButtons[0].click();
+                    }
+                }
+
+                // Ativa a aba interna correta baseada no gateway salvo (dentro da aba 'tab-gateway')
+                const gatewaySelect = document.getElementById('gateway_ativo_select');
+                if(gatewaySelect) {
+                    const activeGateway = gatewaySelect.value;
+                    let internalTabBtn;
+                    if (activeGateway === 'zeroone') {
+                        internalTabBtn = document.querySelector('#internal-tabs-gateway .tab-button[data-tab-target="#gateway-zeroone-config"]');
+                    } else if (activeGateway === 'pixup') {
+                        // Nota: Assume 'pixup' como padrão se não for 'zeroone'
+                        internalTabBtn = document.querySelector('#internal-tabs-gateway .tab-button[data-tab-target="#gateway-pixup-config"]');
+                    }
+                    if(internalTabBtn) internalTabBtn.click();
+                }
+
+                // Rola para a seção específica
+                if (elementToScroll) {
+                    setTimeout(() => {
+                        const headerElement = elementToScroll.querySelector('h3') || elementToScroll.querySelector('h4') || elementToScroll;
+                        if(headerElement) {
                             headerElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                         }
-                     }, 150);
-                 }
-             }
+                        }
+                    }, 150);
+                }
+            }
 
-             // Ativa a aba correta no carregamento da página
-             activateTabFromHash(urlHash);
+            // Ativa a aba correta no carregamento da página
+            activateTabFromHash(urlHash);
 
+            // --- Atualiza campo hidden 'gateway_ativo' ao selecionar ---
+            const gatewaySelect = document.getElementById('gateway_ativo_select');
+            if(gatewaySelect) {
+                gatewaySelect.addEventListener('change', function() {
+                    const selectedGateway = this.value;
+
+                    // Atualiza os campos hidden de ambos os formulários (PixUp e ZeroOne)
+                    const pixupField = document.getElementById('pixup_gateway_ativo');
+                    const zerooneField = document.getElementById('zeroone_gateway_ativo');
+
+                    if(pixupField) pixupField.value = selectedGateway;
+                    if(zerooneField) zerooneField.value = selectedGateway;
+
+                    // Clica na aba de configuração do gateway selecionado para visualização
+                    const targetTab = document.querySelector(`#internal-tabs-gateway .tab-button[data-tab-target="#gateway-${selectedGateway}-config"]`);
+                    if(targetTab) {
+                        targetTab.click();
+                    }
+                });
+            }
         });
     </script>
 </body>

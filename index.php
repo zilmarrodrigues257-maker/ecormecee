@@ -241,7 +241,7 @@ function getLinkTagClose($banner) {
         .product-hover-buttons {
             position: absolute;
             bottom: 0;
-            left: 0;
+            left: -5;
             width: 100%;
             background: rgba(255, 255, 255, 0.85);
             backdrop-filter: blur(2px);
@@ -257,11 +257,19 @@ function getLinkTagClose($banner) {
         .product-item a:hover .product-image-container img {
             transform: scale(1.05);
         }
+
+        /* NOVO AJUSTE: Aplicando a variável de cor de fundo de hover */
         .product-item a:hover .product-hover-buttons {
             opacity: 1;
             visibility: visible;
             transform: translateY(0);
+            /* A cor de fundo configurada no admin */
+            background: var(--cor-acento-fundo-hover);
+            backdrop-filter: blur(2px);
+            /* Caso queira usar transparência baseada no valor HEX, você precisaria do valor RGB ou de um fallback como este: */
+            /* background: rgba(var(--cor-fundo-hover-claro-rgb, 242, 242, 242), 0.9); */
         }
+
         .product-hover-buttons.esgotado {
             background: rgba(255, 255, 255, 0.9);
             justify-content: center;
@@ -291,9 +299,12 @@ function getLinkTagClose($banner) {
             flex-grow: 1;
             max-width: 48%;
         }
+
+        /* NOVO AJUSTE: Aplicando a variável de cor de acento de hover */
         .btn-hover:hover {
-             background-color: #8cc600;
+             background-color: var(--cor-acento-hover); /* Usa a cor de destaque configurável */
         }
+
         .btn-hover svg {
             width: 16px;
             height: 16px;
@@ -340,7 +351,7 @@ function getLinkTagClose($banner) {
              .product-grid {
                 grid-template-columns: repeat(2, 1fr);
                 gap: 15px;
-            }
+             }
              .product-item img, .product-image-container img { height: 140px; }
              .product-item h3 { font-size: 0.9em; height: 2.2em; line-height: 1.1em; min-height: 2.2em; }
              .product-item .price { font-size: 1.5rem; }
@@ -485,7 +496,7 @@ function getLinkTagClose($banner) {
                                             </button>
                                             <button type="button" class="btn-hover btn-buy-index" data-id="<?php echo $produto['id']; ?>">
                                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
-CHOMPRAR
+                                                COMPRAR
                                             </button>
                                         </div>
                                     <?php else: ?>
@@ -510,27 +521,27 @@ CHOMPRAR
     <?php include 'templates/footer.php'; ?>
 
     <div class="modal-overlay" id="login-modal">
-         <div class="modal-content">
-              <div class="modal-header">
-                   <h3 class="modal-title">Identifique-se</h3>
-                   <button class="modal-close" id="close-login-modal">&times;</button>
-              </div>
-              <div class="modal-body">
-                   <form action="login.php" method="POST">
-                        <div class="form-group">
-                             <label for="modal_login_email_header_index">E-mail ou CPF/CNPJ:</label>
-                             <input type="text" id="modal_login_email_header_index" name="modal_login_email" placeholder="Digite seu e-mail ou CPF/CNPJ" required>
-                        </div>
-                        <div class="form-group">
-                             <label for="modal_login_senha_header_index">Senha:</label>
-                             <input type="password" id="modal_login_senha_header_index" name="modal_login_senha" placeholder="Digite sua senha" required>
-                        </div>
-                        <div class="modal-footer">
-                             <button type="submit" class="btn btn-primary">Continuar</button>
-                        </div>
-                   </form>
-              </div>
-         </div>
+           <div class="modal-content">
+                 <div class="modal-header">
+                       <h3 class="modal-title">Identifique-se</h3>
+                       <button class="modal-close" id="close-login-modal">&times;</button>
+                 </div>
+                 <div class="modal-body">
+                       <form action="login.php" method="POST">
+                             <div class="form-group">
+                                   <label for="modal_login_email_header_index">E-mail ou CPF/CNPJ:</label>
+                                   <input type="text" id="modal_login_email_header_index" name="modal_login_email" placeholder="Digite seu e-mail ou CPF/CNPJ" required>
+                             </div>
+                             <div class="form-group">
+                                   <label for="modal_login_senha_header_index">Senha:</label>
+                                   <input type="password" id="modal_login_senha_header_index" name="modal_login_senha" placeholder="Digite sua senha" required>
+                             </div>
+                             <div class="modal-footer">
+                                   <button type="submit" class="btn btn-primary">Continuar</button>
+                             </div>
+                       </form>
+                 </div>
+          </div>
     </div>
 
     <div class="cart-overlay" id="cart-overlay"></div>
@@ -542,7 +553,7 @@ CHOMPRAR
             </div>
             <button class="cart-close-btn" id="cart-close-btn">
                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 16 16">
-                     <path fill-rule="evenodd" d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"/>
+                       <path fill-rule="evenodd" d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"/>
                 </svg>
             </button>
         </div>
@@ -584,34 +595,33 @@ CHOMPRAR
             }
 
             // --- Lógica de Compra Rápida (Específico da Index) ---
-            // (Esta lógica foi movida para 'scripts.php' para ser global,
-            // mas se você preferir que *apenas* a index tenha, mantenha aqui)
+            // (Esta lógica foi mantida em 'scripts.php' para ser global)
 
-            /* // Exemplo se estivesse aqui (mas já está em scripts.php):
-            $(document).on('click', '.btn-buy-index', async function(e) {
-                e.preventDefault();
-                const produtoId = $(this).data('id');
-                $(this).text('...');
+            /* // O código de exemplo abaixo foi comentado no original e não será incluído.
+             $(document).on('click', '.btn-buy-index', async function(e) {
+                 e.preventDefault();
+                 const produtoId = $(this).data('id');
+                 $(this).text('...');
 
-                try {
-                    const response = await fetch('cart_manager.php?action=add', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ produto_id: produtoId, quantidade: 1 })
-                    });
-                    const data = await response.json();
-                    if (data.status === 'success') {
-                        await updateCart();
-                        openCart();
-                    } else {
-                        alert(data.message || 'Erro ao adicionar');
-                    }
-                } catch (error) {
-                    console.error('Erro:', error);
-                } finally {
-                    $(this).html('<svg...></svg> COMPRAR');
-                }
-            });
+                 try {
+                     const response = await fetch('cart_manager.php?action=add', {
+                         method: 'POST',
+                         headers: { 'Content-Type': 'application/json' },
+                         body: JSON.stringify({ produto_id: produtoId, quantidade: 1 })
+                     });
+                     const data = await response.json();
+                     if (data.status === 'success') {
+                         await updateCart();
+                         openCart();
+                     } else {
+                         alert(data.message || 'Erro ao adicionar');
+                     }
+                 } catch (error) {
+                     console.error('Erro:', error);
+                 } finally {
+                     $(this).html('<svg...></svg> COMPRAR');
+                 }
+             });
             */
 
         });

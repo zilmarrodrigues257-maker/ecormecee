@@ -1,28 +1,53 @@
 <?php
-// admin_panel/admin_login.php
+// admin_panel/admin_login.php - Lógica de Autenticação via DB
 session_start();
+
+// Inclui a conexão com o banco de dados
+require_once '../config/db.php';
 
 if (isset($_SESSION['admin_logged_in']) && $_SESSION['admin_logged_in'] === true) {
     header('Location: index.php');
     exit;
 }
 
-define('ADMIN_USERNAME', 'admin');
-define('ADMIN_PASSWORD', 'admin123');
-
 $error_message = '';
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $username = $_POST['username'];
-    $password = $_POST['password'];
+    $username = trim($_POST['username'] ?? ''); // Assumimos que o username é o email
+    $password = $_POST['password'] ?? '';
 
-    if ($username === ADMIN_USERNAME && $password === ADMIN_PASSWORD) {
-        $_SESSION['admin_logged_in'] = true;
-        $_SESSION['admin_username'] = $username;
-        header('Location: index.php');
-        exit;
+    if (empty($username) || empty($password)) {
+        $error_message = 'Preencha todos os campos.';
     } else {
-        $error_message = 'Usuário ou senha inválidos.';
+        try {
+            // 1. Busca o usuário pelo e-mail
+            $stmt = $pdo->prepare("
+                SELECT id, nome, email, senha, tipo
+                FROM usuarios
+                WHERE email = :email AND tipo = 'admin'
+            ");
+            $stmt->execute(['email' => $username]);
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            // 2. Verifica se o usuário existe, se é admin e se a senha está correta
+            if ($user && $user['tipo'] === 'admin' && password_verify($password, $user['senha'])) {
+
+                // SUCESSO NA AUTENTICAÇÃO
+                $_SESSION['admin_logged_in'] = true;
+                $_SESSION['admin_username'] = $user['nome']; // Armazena o nome
+                $_SESSION['admin_user_id'] = $user['id'];   // ⭐ CRÍTICO: Armazena o ID do usuário
+                $_SESSION['admin_user_email'] = $user['email']; // Armazena o email
+
+                header('Location: index.php');
+                exit;
+            } else {
+                $error_message = 'Usuário ou senha inválidos. Certifique-se de que a conta é de Administrador.';
+            }
+
+        } catch (PDOException $e) {
+            error_log("Erro de login no DB: " . $e->getMessage());
+            $error_message = 'Erro interno do servidor. Tente novamente mais tarde.';
+        }
     }
 }
 ?>
@@ -36,278 +61,248 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;700&display=swap" rel="stylesheet">
 
 
 <style>
-        /* ==========================================================
-           1. ESTILOS BASE (APLICADOS A TODAS AS TELAS)
-           ========================================================== */
-        :root {
-            --primary-color: #4a69bd;
-            --secondary-color: #6a89cc;
-            --text-color: #f9fafb;
-            --light-text-color: #9ca3af;
-            --border-color: rgba(255, 255, 255, 0.1);
-            --background-color-fallback: #111827;
-            --glass-background: rgba(31, 41, 55, 0.85);
-            --border-radius: 8px;
-            --box-shadow: 0 4px 25px rgba(0, 0, 0, 0.7);
-            --error-color: #e74c3c;
-        }
+    /* O CSS (estilização) é mantido igual ao seu original */
+    /* ==========================================================
+        1. ESTILOS BASE
+        ========================================================== */
+    :root {
+        --font-family: 'Montserrat', sans-serif;
+        --text-color: #ffffff;
+        --bg-color: #101010;
+        --input-bg: #222;
+        --input-border: #444;
+        --error-color: #ff5c7a;
+        --grad-start: #0033a0;
+        --grad-mid: #0033a0;
+        --grad-end: #00abff;
 
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-            font-family: 'Poppins', sans-serif;
-            color: var(--text-color);
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-            overflow: hidden;
-            background-color: var(--background-color-fallback);
-        }
+        --orb-color-1: #0033a0;
+        --orb-color-2: #ffffff;
+        --orb-color-3: #00abff;
+    }
 
-        /* Container de Imagem de Fundo (Blur) */
-        .background-image-container {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: 1;
+    * { margin: 0; padding: 0; box-sizing: border-box; }
 
-            background-image: url('assets/images/fundo-e-commerce.png');
-            background-size: cover;
-            background-position: center;
-            background-repeat: no-repeat;
+    body {
+        font-family: var(--font-family);
+        background-color: var(--bg-color);
+        color: var(--text-color);
+        display: grid;
+        place-items: center;
+        min-height: 100vh;
+        margin: 0;
+        overflow: hidden;
+    }
 
-            filter: blur(5px);
-            -webkit-filter: blur(5px);
-            transform: scale(1.02);
-        }
+    .login-wrapper { position: relative; z-index: 2; display: grid; place-items: center; width: 100%; }
 
-        /* Overlay para escurecer */
-        .background-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.4);
-            z-index: 2;
-        }
+    /* ==========================================================
+        2. O ORBITAL ANIMADO (3 ANÉIS)
+        ========================================================== */
 
-        /* Modal de Login (Nítido) */
+    .orb {
+        position: absolute; top: 50%; left: 50%; width: 500px; height: 500px; z-index: 1;
+        border: 4px solid var(--orb-color-1);
+        border-radius: 45% 55% 60% 40% / 40% 60% 55% 45%;
+        animation: rotate-main 10s linear infinite;
+        transition: width 0.3s ease, height 0.3s ease;
+    }
+    .orb::before, .orb::after {
+        content: ''; position: absolute; inset: 0; border: 4px solid;
+        border-radius: 45% 55% 60% 40% / 40% 60% 55% 45%;
+        animation: rotate-pseudo 10s linear infinite;
+    }
+
+    .orb::before { border-color: var(--orb-color-2); animation-delay: -3.3s; }
+    .orb::after { border-color: var(--orb-color-3); animation-delay: -6.6s; }
+
+    @keyframes rotate-main {
+        0% { transform: translate(-50%, -50%) rotate(0deg); border-radius: 45% 55% 60% 40% / 40% 60% 55% 45%; }
+        50% { border-radius: 40% 60% 55% 45% / 45% 55% 60% 40%; }
+        100% { transform: translate(-50%, -50%) rotate(360deg); border-radius: 45% 55% 60% 40% / 40% 60% 55% 45%; }
+    }
+
+    @keyframes rotate-pseudo {
+        0% { transform: rotate(0deg); border-radius: 45% 55% 60% 40% / 40% 60% 55% 45%; }
+        50% { border-radius: 40% 60% 55% 45% / 45% 55% 60% 40%; }
+        100% { transform: rotate(360deg); border-radius: 45% 55% 60% 40% / 40% 60% 55% 45%; }
+    }
+
+
+    /* ==========================================================
+        3. FORMULÁRIO DE LOGIN (TAMANHO BASE)
+        ========================================================== */
+
+    .login-container {
+        position: relative; z-index: 2; width: 321px; min-height: 268px; height: auto; padding: 35px 25px;
+        background: var(--bg-color); border-radius: 15px; text-align: center; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        display: flex; flex-direction: column; justify-content: center; transition: width 0.3s ease, padding 0.3s ease, opacity 0.5s ease-out, transform 0.5s ease-out;
+
+        opacity: 0;
+        transform: scale(0.8);
+    }
+
+    .login-container h2 { font-size: 1.8rem; font-weight: 700; margin-bottom: 25px; text-shadow: 0 0 10px rgba(255, 255, 255, 0.1); }
+
+    .form-group { margin-bottom: 15px; text-align: left; }
+    .form-group label { display: none; }
+
+    .form-group input {
+        width: 100%; padding: 12px 20px; background: var(--input-bg); border: 1px solid var(--input-border);
+        border-radius: 25px; color: var(--text-color); font-family: var(--font-family); font-size: 0.9rem;
+        transition: border-color 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .form-group input::placeholder { color: #888; }
+
+    .form-group input:focus {
+        outline: none; border-color: var(--orb-color-3); box-shadow: 0 0 10px rgba(0, 204, 255, 0.3);
+    }
+
+    button[type="submit"] {
+        width: 100%; padding: 12px 20px; border: none; border-radius: 25px;
+        background: linear-gradient(90deg, var(--grad-start), var(--grad-mid), var(--grad-end));
+        color: #ffffffff; font-family: var(--font-family); font-size: 1rem; font-weight: 700;
+        cursor: pointer; transition: transform 0.2s ease, box-shadow 0.2s ease; margin-top: 15px;
+    }
+
+    button[type="submit"]:hover { transform: scale(1.03); box-shadow: 0 4px 15px rgba(255, 140, 64, 0.3); }
+
+    .error-message {
+        color: var(--error-color); text-align: center; margin-top: 15px; font-size: 0.85rem; font-weight: 500; padding: 8px;
+        background-color: rgba(255, 92, 122, 0.1); border: 1px solid rgba(255, 92, 122, 0.3); border-radius: 8px;
+    }
+
+    /* ==========================================================
+        4. RESPONSIVIDADE (ABORDAGEM FLUIDA E MODERNA)
+        ========================================================== */
+
+    /* PEQUENOS CELULARES (TUDO < 500px) */
+    @media (max-width: 500px) {
+        .orb { width: 90vmin; height: 90vmin; }
+        .galaxy-center { width: 20vmin; height: 20vmin; }
+
         .login-container {
-            background: var(--glass-background);
-            padding: 2.5rem 3rem;
-            border-radius: var(--border-radius);
-            box-shadow: var(--box-shadow);
-            border: 1px solid var(--border-color);
-            z-index: 10;
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
-            width: 100%;
-            max-width: 400px;
-            animation: fadeIn 0.6s ease-out;
-            position: relative;
+            width: 65vmin; padding: 20px 15px; min-height: auto; border-radius: 10px;
         }
 
-        @keyframes fadeIn {
-            from { opacity: 0; transform: scale(0.95); }
-            to { opacity: 1; transform: scale(1); }
-        }
+        .login-container h2 { font-size: 1.5rem; margin-bottom: 20px; }
+        .form-group input, button[type="submit"] { padding: 11px 18px; font-size: 0.9rem; }
+        .form-group { margin-bottom: 12px; }
+        button[type="submit"] { margin-top: 10px; }
+        .error-message { font-size: 0.8rem; padding: 5px; }
+    }
 
-        .login-container h2 {
-            text-align: center;
-            margin-bottom: 2rem;
-            color: var(--primary-color);
-            font-weight: 700;
-            font-size: 1.8rem;
-        }
+    /* TABLETS (A PARTIR DE 501px) */
+    @media (min-width: 501px) and (max-width: 768px) {
+        .orb { width: 420px; height: 420px; }
+        .galaxy-center { width: 100px; height: 100px; }
 
-        .form-group { margin-bottom: 1.5rem; }
-        .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; color: var(--light-text-color); }
-        .form-group input {
-            width: 100%;
-            padding: 0.75rem;
-            border: 1px solid var(--border-color);
-            border-radius: var(--border-radius);
-            background-color: rgba(0, 0, 0, 0.3);
-            color: var(--text-color);
-            box-sizing: border-box;
-            transition: border-color 0.3s ease, box-shadow 0.3s ease;
-        }
+        .login-container { width: 321px; max-width: 321px; padding: 35px 25px; min-height: 268px; border-radius: 15px; }
 
-        .form-group input:focus { border-color: var(--primary-color); box-shadow: 0 0 8px rgba(74, 105, 189, 0.5); outline: none; }
+        .login-container h2 { font-size: 1.8rem; margin-bottom: 25px; }
+        .form-group { margin-bottom: 15px; }
+        .form-group input { padding: 12px 20px; font-size: 0.9rem; }
+        button[type="submit"] { padding: 12px 20px; font-size: 1rem; margin-top: 15px; }
+        .error-message { font-size: 0.85rem; padding: 8px; }
+    }
 
-        .login-container button {
-            width: 100%;
-            padding: 0.75rem;
-            background-color: var(--primary-color);
-            color: white;
-            border: none;
-            border-radius: var(--border-radius);
-            cursor: pointer;
-            font-size: 1.1rem;
-            font-weight: 600;
-            transition: background-color 0.3s ease, transform 0.1s ease;
-        }
+    /* LAPTOPS/DESKTOPS PEQUENOS: (min-width: 769px) and (max-width: 1024px) */
+    @media (min-width: 769px) and (max-width: 1024px) {
+        .orb { width: 450px; height: 450px; }
+        .galaxy-center { width: 100px; height: 100px; }
+        .login-container { width: 321px; padding: 35px 25px; }
+    }
 
-        .login-container button:hover { background-color: var(--secondary-color); transform: translateY(-2px); }
+    /* DESKTOPS GRANDES: (min-width: 1025px) */
+    @media (min-width: 1025px) {
+        .orb { width: 500px; height: 500px; }
+        .galaxy-center { width: 100px; height: 100px; }
+        .login-container { width: 321px; padding: 40px 30px; }
+    }
 
-        .error-message {
-            color: var(--error-color);
-            text-align: center;
-            margin-top: 1.25rem;
-            padding: 0.75rem;
-            background-color: rgba(231, 76, 60, 0.2);
-            border-radius: var(--border-radius);
-            font-weight: 500;
-        }
+    /* Telas Ultra-Wide (Ajustes de Escala) */
+    @media (min-width: 2000px) {
+        .orb { width: 700px; height: 700px; }
+        .galaxy-center { width: 150px; height: 150px; }
+        .login-container { width: 400px; padding: 50px 40px; border-radius: 20px; }
+        .login-container h2 { font-size: 2.2rem; }
+        .form-group input { padding: 16px 25px; font-size: 1rem; }
+        button[type="submit"] { padding: 16px 25px; font-size: 1.1rem; }
+    }
 
-        /* ==========================================================
-           2. MEDIA QUERIES (OTIMIZAÇÕES ESPECÍFICAS)
-           ========================================================== */
+    /* ==========================================================
+        5. ANIMAÇÃO DE ENTRADA DO LOGIN (ESTADO ATIVO)
+        ========================================================== */
+    .login-container.is-visible { opacity: 1; transform: scale(1); }
 
-        /* ----------------------------------------------------------
-           4K (3840px e acima) - Escala para telas grandes
-           ---------------------------------------------------------- */
-        @media (min-width: 2560px) {
-            .login-container {
-                max-width: 550px; /* Aumenta o tamanho do modal */
-                padding: 3.5rem 4.5rem;
-                border-radius: 12px;
-            }
-            .login-container h2 {
-                font-size: 2.2rem;
-            }
-            .form-group label {
-                font-size: 1.1rem;
-            }
-            .form-group input, .login-container button {
-                padding: 1rem;
-                font-size: 1.2rem;
-            }
-            /* A imagem de fundo já se adapta bem com 'background-size: cover' */
-            .background-image-container {
-                 filter: blur(7px); /* Desfoque um pouco mais forte para grandes telas */
-            }
-        }
+    /* ==========================================================
+        6. CENTRO GALÁCTICO
+        ========================================================== */
+    .galaxy-center {
+        position: absolute; z-index: 1; width: 100px; height: 100px; top: 50%; left: 50%;
+        transform: translate(-50%, -50%); border-radius: 50%;
+        background: radial-gradient(circle, rgba(255, 255, 255, 0.5) 0%, var(--orb-color-3) 50%, rgba(0, 0, 0, 0) 100%);
+        box-shadow: 0 0 30px 10px rgba(0, 171, 255, 0.7), 0 0 60px 20px rgba(255, 255, 255, 0.2);
 
-        /* ----------------------------------------------------------
-           LAPTOP L (1440px)
-           ---------------------------------------------------------- */
-        @media (max-width: 1440px) {
-            /* Mantém o padrão */
-        }
+        opacity: 0; transition: opacity 1s ease-in-out, transform 0.5s ease-out;
+    }
 
-        /* ----------------------------------------------------------
-           LAPTOP (1024px)
-           ---------------------------------------------------------- */
-        @media (max-width: 1024px) {
-            .login-container {
-                max-width: 380px;
-                padding: 2rem;
-            }
-            .login-container h2 {
-                font-size: 1.6rem;
-            }
-        }
-
-        /* ----------------------------------------------------------
-           TABLET (768px) / MOBILE L
-           ---------------------------------------------------------- */
-        @media (max-width: 768px) {
-            .background-image-container {
-                /* Mantém o desfoque, mas centraliza o foco móvel */
-                background-position: 50% 50%;
-            }
-            .login-container {
-                max-width: 340px;
-                padding: 2rem 1.5rem;
-            }
-            .login-container h2 {
-                font-size: 1.5rem;
-            }
-            .form-group label {
-                font-size: 0.9rem;
-            }
-            .form-group input, .login-container button {
-                padding: 0.7rem;
-                font-size: 1rem;
-            }
-        }
-
-        /* ----------------------------------------------------------
-           MOBILE L (425px)
-           ---------------------------------------------------------- */
-        @media (max-width: 425px) {
-            .login-container {
-                max-width: 90%; /* Ocupa 90% da largura na vertical */
-                margin: 0 1rem;
-                padding: 1.5rem;
-            }
-            .login-container h2 {
-                font-size: 1.4rem;
-            }
-            .error-message {
-                font-size: 0.9rem;
-            }
-        }
-
-        /* ----------------------------------------------------------
-           MOBILE M (375px)
-           ---------------------------------------------------------- */
-        @media (max-width: 375px) {
-            .login-container {
-                padding: 1.2rem;
-            }
-            .login-container h2 {
-                font-size: 1.3rem;
-            }
-        }
-
-        /* ----------------------------------------------------------
-           MOBILE S (320px)
-           ---------------------------------------------------------- */
-        @media (max-width: 320px) {
-            .login-container {
-                max-width: 95%;
-                padding: 1rem;
-            }
-            .login-container button {
-                font-size: 0.95rem;
-                padding: 0.6rem;
-            }
-        }
-    </style>
+    .galaxy-center.is-active { opacity: 1; }
+    .galaxy-center.is-fading { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+</style>
 </head>
 <body>
 
-    <div class="background-image-container"></div>
+    <div class="login-wrapper">
+        <div class="orb"></div>
+        <div class="galaxy-center"></div>
 
-    <div class="background-overlay"></div>
+        <div class="login-container">
+            <h2>Login Admin</h2>
 
-    <div class="login-container">
-        <h2>Entrar no Painel Admin</h2>
-        <form action="admin_login.php" method="POST">
-            <div class="form-group">
-                <label for="username">Usuário:</label>
-                <input type="text" id="username" name="username" required
-                       value="<?php echo htmlspecialchars($_POST['username'] ?? ''); ?>">
-            </div>
-            <div class="form-group">
-                <label for="password">Senha:</label>
-                <input type="password" id="password" name="password" required>
-            </div>
-            <button type="submit">Acessar Painel</button>
-        </form>
-        <?php if (!empty($error_message)): ?>
-            <p class="error-message"><?php echo $error_message; ?></p>
-        <?php endif; ?>
+            <form action="admin_login.php" method="POST">
+                <div class="form-group">
+                    <label for="username">E-mail:</label>
+                    <input type="text" id="username" name="username" placeholder="E-mail (usuário)" required
+                                    value="<?php echo htmlspecialchars($_POST['username'] ?? ''); ?>">
+                </div>
+                <div class="form-group">
+                    <label for="password">Senha:</label>
+                    <input type="password" id="password" name="password" placeholder="Senha" required>
+                </div>
+
+                <button type="submit">Entrar</button>
+            </form>
+
+            <?php if (!empty($error_message)): ?>
+                <p class="error-message"><?php echo $error_message; ?></p>
+            <?php endif; ?>
+        </div>
     </div>
 
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const loginContainer = document.querySelector('.login-container');
+            const galaxyCenter = document.querySelector('.galaxy-center');
+
+            setTimeout(() => {
+                galaxyCenter.classList.add('is-active');
+            }, 500);
+
+            setTimeout(() => {
+                galaxyCenter.classList.add('is-fading');
+                galaxyCenter.classList.remove('is-active');
+            }, 1500);
+
+            setTimeout(() => {
+                loginContainer.classList.add('is-visible');
+            }, 2000);
+        });
+    </script>
 </body>
 </html>

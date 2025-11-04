@@ -3,7 +3,6 @@
 
 // Garante que a conexão exista ou a cria
 if (!isset($pdo)) {
-    // __DIR__ aponta para o diretório atual (templates), então voltamos um nível
     require_once __DIR__ . '/../config/db.php';
 }
 
@@ -12,7 +11,7 @@ $footer_data = [
     'telefone' => '(XX) XXXXX-XXXX',
     'email' => 'email@dominio.com',
     'horario' => 'Seg. a Sex. das Xh às Yh',
-    'institucional_links' => [],
+    'institucional_links' => [], // Será populado pela nova tabela
     'pagamento_prazo_icons' => [],
     'pagamento_vista_icons' => [],
     'seguranca_icons' => [],
@@ -20,18 +19,50 @@ $footer_data = [
     'credits' => 'Nome da Loja, CNPJ..., Endereço..., CEP...'
 ];
 
+// --- Busca Configs de Borda ---
+$footer_configs_padrao = [
+    'footer_borda_superior_ativa' => 'true',
+    'footer_credits_borda_ativa' => 'true',
+    'cor_borda_media' => '#ccc' // Fallback da cor da borda
+];
+$footer_configs = [];
+
+
 try {
     // Busca configs gerais
-    $stmt_configs = $pdo->query("SELECT chave, valor FROM config_site WHERE chave IN ('telefone_contato', 'email_contato', 'horario_atendimento', 'footer_credits')");
+    $stmt_configs = $pdo->query("SELECT chave, valor FROM config_site
+        WHERE chave IN (
+            'telefone_contato', 'email_contato', 'horario_atendimento', 'footer_credits',
+            'footer_borda_superior_ativa', 'footer_credits_borda_ativa', 'cor_borda_media'
+        )");
+
     $configs = $stmt_configs->fetchAll(PDO::FETCH_KEY_PAIR);
+
+    // Mescla padrões com o DB
+    $footer_configs = array_merge($footer_configs_padrao, $configs);
+
+    // Popula os dados do footer
     $footer_data['telefone'] = $configs['telefone_contato'] ?? $footer_data['telefone'];
     $footer_data['email']    = $configs['email_contato'] ?? $footer_data['email'];
     $footer_data['horario']  = $configs['horario_atendimento'] ?? $footer_data['horario'];
     $footer_data['credits']  = $configs['footer_credits'] ?? $footer_data['credits'];
 
-    // Busca links institucionais ativos
-    $stmt_links = $pdo->query("SELECT texto, url FROM footer_links WHERE coluna = 'institucional' AND ativo = true ORDER BY ordem ASC");
-    $footer_data['institucional_links'] = $stmt_links->fetchAll();
+    // ==========================================================
+    // ▼▼▼ MODIFICADO (Consulta agora usa 'footer_links') ▼▼▼
+    // ==========================================================
+    $stmt_links = $pdo->query("
+        SELECT texto, url
+        FROM footer_links
+        WHERE coluna = 'institucional' AND ativo = true
+        ORDER BY ordem ASC
+    ");
+
+    // Busca todos os links (texto, url) de uma vez
+    $footer_data['institucional_links'] = $stmt_links->fetchAll(PDO::FETCH_ASSOC);
+    // ==========================================================
+    // ▲▲▲ FIM DA MODIFICAÇÃO ▲▲▲
+    // ==========================================================
+
 
     // Busca ícones de pagamento e segurança ativos
     $stmt_icons = $pdo->query("SELECT imagem_url, alt_text, link_url, coluna FROM footer_icons WHERE ativo = true ORDER BY coluna, ordem ASC");
@@ -47,10 +78,29 @@ try {
 
 } catch (PDOException $e) {
     error_log("Erro ao buscar dados do footer em footer.php: " . $e->getMessage());
+    $footer_configs = $footer_configs_padrao;
+}
+
+// --- Processar as Bordas Dinâmicas ---
+$cor_borda_db = htmlspecialchars($footer_configs['cor_borda_media']);
+
+// Borda do Footer Principal
+$footer_border_style = 'none';
+if (filter_var($footer_configs['footer_borda_superior_ativa'], FILTER_VALIDATE_BOOLEAN)) {
+    $footer_border_style = '1px solid ' . $cor_borda_db;
+}
+
+// Borda dos Créditos
+$credits_border_style = 'none';
+if (filter_var($footer_configs['footer_credits_borda_ativa'], FILTER_VALIDATE_BOOLEAN)) {
+    $credits_border_style = '1px solid ' . $cor_borda_db;
 }
 ?>
 
 <style>
+    /* ... (Todo o seu CSS do footer permanece o mesmo) ... */
+
+    /* --- Estilos do Footer --- */
     .newsletter-section {
         background-color: var(--header-footer-bg);
         padding: 40px 0;
@@ -103,7 +153,7 @@ try {
         color: var(--text-color-medium);
         font-size: 0.85em;
         flex-shrink: 0;
-        border-top: 1px solid var(--border-color-medium);
+        border-top: <?php echo $footer_border_style; ?>;
     }
     .footer-columns {
         display: flex;
@@ -164,7 +214,7 @@ try {
     .social-icons img { display: none; }
 
     .footer-credits {
-        border-top: 1px solid var(--border-color-medium);
+        border-top: <?php echo $credits_border_style; ?>;
         padding-top: 20px;
         font-size: 0.75em;
         color: #888;
@@ -200,7 +250,7 @@ try {
         }
         .footer-column.mobile-open h4::after { transform: rotate(225deg); }
         .footer-accordion-content {
-            background-color: #fff;
+            background-color: var(--header-footer-bg);
             max-height: 0;
             overflow: hidden;
             transition: max-height 0.2s ease-in-out;
@@ -243,7 +293,6 @@ try {
         .footer-credits {
             text-align: center;
             width: 100%;
-            border-top: 1px solid var(--border-color-medium);
             padding-top: 20px;
             margin-top: 0;
         }
@@ -313,13 +362,13 @@ try {
 
              <div class="footer-column footer-column-seguranca">
                   <h4>Compra Segura</h4>
-                    <div class="footer-icons">
-                         <?php foreach ($footer_data['seguranca_icons'] as $icon): ?>
-                             <a href="<?php echo htmlspecialchars($icon['link_url']); ?>" target="_blank" title="<?php echo htmlspecialchars($icon['alt_text']); ?>">
-                                 <img src="<?php echo htmlspecialchars($icon['imagem_url']); ?>" alt="<?php echo htmlspecialchars($icon['alt_text']); ?>">
-                             </a>
-                         <?php endforeach; ?>
-                    </div>
+                   <div class="footer-icons">
+                       <?php foreach ($footer_data['seguranca_icons'] as $icon): ?>
+                           <a href="<?php echo htmlspecialchars($icon['link_url']); ?>" target="_blank" title="<?php echo htmlspecialchars($icon['alt_text']); ?>">
+                               <img src="<?php echo htmlspecialchars($icon['imagem_url']); ?>" alt="<?php echo htmlspecialchars($icon['alt_text']); ?>">
+                           </a>
+                       <?php endforeach; ?>
+                   </div>
              </div>
         </div>
 
@@ -361,6 +410,13 @@ document.addEventListener('DOMContentLoaded', function() {
             title.addEventListener('click', () => {
                 if (window.innerWidth <= 768) { // Só ativa em mobile
                     column.classList.toggle('mobile-open');
+
+                    // Ajusta o max-height para a animação
+                    if (column.classList.contains('mobile-open')) {
+                        contentWrapper.style.maxHeight = contentWrapper.scrollHeight + "px";
+                    } else {
+                        contentWrapper.style.maxHeight = null;
+                    }
                 }
             });
         } else {

@@ -2,24 +2,58 @@
 // templates/header.php
 // Garante que a conexão exista (se já não foi incluída antes)
 if (!isset($pdo)) {
-    // Ajusta o caminho para subir um nível a partir de 'templates'
     require_once __DIR__ . '/../config/db.php';
 }
+// Inclui as funções (necessário para carregar as cores e configs)
+if (!function_exists('carregarConfigApi')) { // Evita redeclaração
+     require_once __DIR__ . '/../funcoes.php';
+}
 
-// --- NOVO: Verificar status de login ---
+// ==========================================================
+// FUNÇÃO HELPER DE CORES
+// ==========================================================
+/**
+ * Clareia ou escurece um código de cor HEX.
+ */
+if (!function_exists('adjust_color_brightness')) { // Garante que a função não seja redeclarada
+    function adjust_color_brightness($hex, $steps) {
+        $hex = str_replace('#', '', $hex);
+
+        if (strlen($hex) == 3) {
+            $hex = str_repeat(substr($hex,0,1), 2) . str_repeat(substr($hex,1,1), 2) . str_repeat(substr($hex,2,1), 2);
+        }
+
+        // CORREÇÃO: Removido 'null' de substr() para compatibilidade com PHP 8+
+        $r = hexdec(substr($hex,0,2));
+        $g = hexdec(substr($hex,2,2));
+        $b = hexdec(substr($hex,4,2));
+
+        $r = max(0, min(255, $r + $steps));
+        $g = max(0, min(255, $g + $steps));
+        $b = max(0, min(255, $b + $steps));
+
+        return '#' . str_pad(dechex($r), 2, '0', STR_PAD_LEFT)
+                 . str_pad(dechex($g), 2, '0', STR_PAD_LEFT)
+                 . str_pad(dechex($b), 2, '0', STR_PAD_LEFT);
+    }
+}
+// ==========================================================
+// FIM DA FUNÇÃO HELPER
+// ==========================================================
+
+
+// --- Verificar status de login ---
 $is_logged_in = isset($_SESSION['user_logged_in']) && $_SESSION['user_logged_in'] === true;
 $user_nome = $_SESSION['user_nome'] ?? 'Visitante';
-// Pega o primeiro nome para "Olá, [Nome]"
 $primeiro_nome = $is_logged_in ? htmlspecialchars(explode(' ', $user_nome)[0]) : 'Visitante';
 
 
 // --- Busca Logo ---
-$logo_url = '../uploads/default-logo.png'; // Caminho relativo padrão
+$logo_url = '../uploads/default-logo.png';
 try {
     $stmt_logo = $pdo->prepare("SELECT valor FROM config_site WHERE chave = :chave");
     $stmt_logo->execute(['chave' => 'logo_url']);
     $resultado_logo = $stmt_logo->fetchColumn();
-
     if ($resultado_logo) {
          if (preg_match('/^(http:\/\/|https:\/\/|\/\/)/i', $resultado_logo)) {
              $logo_url = $resultado_logo;
@@ -43,7 +77,7 @@ try {
         $lookup[$cat['id']] = $cat;
         $lookup[$cat['id']]['children'] = [];
     }
-    foreach ($lookup as $id => &$cat_ref) { // Usa referência (&) para modificar o array original
+    foreach ($lookup as $id => &$cat_ref) {
         if ($cat_ref['parent_id'] != null) {
             if (isset($lookup[$cat_ref['parent_id']])) {
                 $lookup[$cat_ref['parent_id']]['children'][] =& $cat_ref;
@@ -52,15 +86,72 @@ try {
             $category_tree[] =& $cat_ref;
         }
     }
-    unset($cat_ref); // Desfaz a referência
-
+    unset($cat_ref);
 } catch (PDOException $e) {
     error_log("Erro ao buscar categorias no header.php: " . $e->getMessage());
 }
+
+// ==========================================================
+// BUSCAR CORES E CONFIGS DIN MICAS
+// ==========================================================
+$configs_padrao = [
+    'cor_acento' => '#9ad700',
+    'cor_fundo_header' => '#e9efe8',
+    'cor_fundo_nav' => '#fff',
+    'cor_texto_principal' => '#333',
+    'cor_texto_medio' => '#555',
+    'cor_texto_claro' => '#777',
+    'cor_borda_clara' => '#eee',
+    'cor_borda_media' => '#ccc',
+    'cor_erro' => '#dc3545',
+    'cor_sucesso' => '#28a745',
+    'nav_borda_superior_ativa' => 'true',
+    'cor_acento_hover' => '#7bb500',
+    'cor_fundo_hover_claro' => '#f2f2f2'
+];
+$configs = [];
+try {
+    // Lista de todas as chaves de configuração do site
+    $chaves_config_site = [
+        'cor_acento', 'cor_fundo_header', 'cor_fundo_nav',
+        'cor_texto_principal', 'cor_texto_medio', 'cor_texto_claro',
+        'cor_borda_clara', 'cor_borda_media', 'cor_erro', 'cor_sucesso',
+        'nav_borda_superior_ativa', 'footer_borda_superior_ativa', 'footer_credits_borda_ativa',
+        'cor_acento_hover', 'cor_fundo_hover_claro'
+    ];
+    $placeholders = implode(',', array_fill(0, count($chaves_config_site), '?'));
+
+    $stmt_config = $pdo->prepare("SELECT chave, valor FROM config_site WHERE chave IN ($placeholders)");
+    $stmt_config->execute($chaves_config_site);
+
+    $config_db = $stmt_config->fetchAll(PDO::FETCH_KEY_PAIR);
+    $configs = array_merge($configs_padrao, $config_db);
+} catch (PDOException $e) {
+    error_log("Erro ao buscar cores/configs dinâmicas: " . $e->getMessage());
+    $configs = $configs_padrao;
+}
+// ==========================================================
+// FIM DA LÓGICA DE CONFIGS
+// ==========================================================
+
+// --- Processa a variável da borda NAV ---
+$nav_border_style = 'none';
+if (isset($configs['nav_borda_superior_ativa']) && filter_var($configs['nav_borda_superior_ativa'], FILTER_VALIDATE_BOOLEAN)) {
+    $nav_border_style = '1px solid ' . htmlspecialchars($configs['cor_borda_media']);
+}
+
+// ==========================================================
+// GERAR CORES DE HOVER (LENDO DO DB)
+// ==========================================================
+$cor_acento_hover = $configs['cor_acento_hover'] ?? $configs_padrao['cor_acento_hover'];
+$cor_fundo_hover_claro = $configs['cor_fundo_hover_claro'] ?? $configs_padrao['cor_fundo_hover_claro'];
+// ==========================================================
 ?>
 
 <style>
+    /* CSS GLOBAL (Fallback) */
     :root {
+        /* Cores Base */
         --green-accent: #9ad700;
         --header-footer-bg: #e9efe8;
         --nav-bg: #fff;
@@ -71,9 +162,17 @@ try {
         --border-color-medium: #ccc;
         --error-color: #dc3545;
         --success-color: #28a745;
+
+        /* Cores de Borda (controladas pelo admin) */
+        --nav-border-top: none;
+
+        /* NOVO: Cores de Hover (Fallback) */
+        --cor-acento-hover: #8cc600;
+        --cor-acento-fundo-hover: #f7f7f7;
     }
+
     html, body { height: 100%; }
-    body { margin: 0; font-family: Arial, sans-serif; background-color: #f9f9f9; /* Fundo cinza claro */ color: var(--text-color-dark); display: flex; flex-direction: column; }
+    body { margin: 0; font-family: Arial, sans-serif; background-color: #f9f9f9; color: var(--text-color-dark); display: flex; flex-direction: column; }
     .container { width: 90%; max-width: 1140px; margin: 0 auto; padding: 0 15px; box-sizing: border-box; }
     a { text-decoration: none; color: inherit; }
     button { cursor: pointer; border: none; background: none; padding: 0;}
@@ -103,18 +202,25 @@ try {
     .action-item .text-content span { font-size: 12px; color: var(--text-color-dark); line-height: 1.2; }
 
     /* --- Nav --- */
-    .header-nav { background-color: var(--nav-bg); display: flex; justify-content: center; padding: 10px 0; border-top: 1px solid #ddd; flex-shrink: 0; }
+    .header-nav {
+        background-color: var(--nav-bg);
+        display: flex;
+        justify-content: center;
+        padding: 10px 0;
+        border-top: var(--nav-border-top); /* <- Usa a variável */
+        flex-shrink: 0;
+    }
     .header-nav ul { list-style: none; margin: 0; padding: 0; display: flex; }
     .header-nav li { position: relative; }
     .header-nav li a { padding: 10px 15px; font-size: 13px; font-weight: bold; color: var(--text-color-dark); text-transform: uppercase; transition: background-color 0.2s ease, color 0.2s ease; display: block; }
     .mobile-nav-header, .header-nav .chevron { display: none; }
     .header-nav .sub-menu { display: none; }
-    .header-nav li.visible > a { background-color: var(--green-accent); color: #fff; }
+    .header-nav li.visible > a { background-color: var(--header-footer-bg); color: #fff; }
     .header-nav .sub-menu { opacity: 0; visibility: hidden; transition: opacity 0.2s ease, visibility 0s linear 0.2s; position: absolute; left: 0; top: 100%; background-color: #fff; padding: 15px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); border: 2px solid var(--green-accent); border-radius: 8px; margin-top: 5px; width: 220px; min-width: max-content; z-index: 100; list-style: none; margin-left: 0; }
     .header-nav li.visible .sub-menu { opacity: 1; visibility: visible; transition: opacity 0.2s ease; display: block; }
     .header-nav .sub-menu li { border: none; width: 100%; }
     .header-nav .sub-menu li a { padding: 8px 10px; font-size: 14px; font-weight: normal; color: var(--text-color-dark); text-transform: none; display: block; }
-    .header-nav .sub-menu li a:hover { color: var(--green-accent); background-color: #f5f5f5; }
+    .header-nav .sub-menu li a:hover { color: var(--green-accent); background-color: var(--cor-acento-fundo-hover); }
 
     /* --- Dropdown Conta --- */
     #minha-conta { position: relative; cursor: pointer; }
@@ -134,7 +240,7 @@ try {
     /* --- Sticky Header --- */
     @media (min-width: 769px) {
         .sticky-header-wrapper { position: sticky; top: 0; z-index: 999; background-color: var(--header-footer-bg); }
-         .header-top-hidden + header { box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .header-top-hidden + header { box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
     }
     .sticky-header-wrapper > header,
     .sticky-header-wrapper > nav.header-nav { margin-bottom: 1px; }
@@ -186,9 +292,16 @@ try {
     /* --- Botões --- */
     .btn { display: inline-block; padding: 12px 35px; border-radius: 4px; font-size: 1em; font-weight: normal; text-align: center; text-decoration: none; cursor: pointer; transition: all 0.3s ease; border: 1px solid transparent; min-width: 150px; }
     .btn-primary { background-color: var(--green-accent); color: #fff; border-color: var(--green-accent); }
-    .btn-primary:hover { background-color: #8cc600; border-color: #8cc600; }
+    .btn-primary:hover {
+        background-color: var(--cor-acento-hover);
+        border-color: var(--cor-acento-hover);
+    }
     .btn-secondary { background-color: #fff; color: var(--green-accent); border-color: var(--green-accent); }
-    .btn-secondary:hover { background-color: #f7f7ff; border-color: #8cc600; color: #8cc600; }
+    .btn-secondary:hover {
+        background-color: var(--cor-acento-fundo-hover);
+        border-color: var(--cor-acento-hover);
+        color: var(--cor-acento-hover);
+    }
     .btn-light { background-color: #f8f9fa; color: #333; border-color: #ccc; }
     .btn-light:hover { background-color: #e2e6ea; border-color: #bbb; }
     .btn-danger { background-color: var(--error-color); color: #fff; border-color: var(--error-color); }
@@ -200,7 +313,10 @@ try {
     .cart-item-img { width: 70px; height: 70px; object-fit: contain; border: 1px solid var(--border-color-light); border-radius: 4px; }
     .cart-item-info { flex-grow: 1; display: flex; flex-direction: column; }
     .cart-item-name { font-size: 0.9em; font-weight: bold; color: var(--text-color-dark); margin: 0 0 5px 0; }
-    .cart-item-qty { font-size: 0.85em; color: var(--text-color-light); margin: 0 0 5px 0; }
+    .cart-item-controls { display: flex; align-items: center; gap: 10px; margin: 5px 0; }
+    .cart-qty-btn { width: 22px; height: 22px; background-color: var(--border-color-light); color: var(--text-color-medium); border: none; border-radius: 50%; font-weight: bold; cursor: pointer; }
+    .cart-qty-btn:hover { background-color: var(--border-color-medium); color: var(--text-color-dark); }
+    .cart-item-qty { font-size: 0.9em; font-weight: bold; }
     .cart-item-price { font-size: 1em; font-weight: bold; color: var(--text-color-dark); margin: 0; }
     .cart-item-remove { position: absolute; top: 5px; right: 5px; background: none; border: none; font-size: 1.5rem; color: var(--text-color-light); cursor: pointer; padding: 0 5px; line-height: 1; }
     .cart-item-remove:hover { color: var(--error-color); }
@@ -214,9 +330,31 @@ try {
         header { padding: 0; } .header-top, #minha-conta, .action-item .text-content { display: none; } .header-main { flex-wrap: wrap; justify-content: space-between; padding: 10px 15px; } .hamburger-menu { display: block; order: 1; background: none; border: none; cursor: pointer; padding: 0; } .hamburger-menu svg { width: 30px; height: 30px; stroke: #333; } .logo { order: 2; flex-grow: 1; text-align: center; margin: 0; padding: 0; } .logo img { max-width: 180px !important; max-height: 100px !important; height: auto !important; width: auto !important; } .user-actions { order: 3; }
         .action-item { margin-left: 0; cursor: pointer; } .action-item svg { margin-right: 0; }
         .search-bar { order: 4; width: 100%; margin: 15px 0 10px 0; padding: 0; }
-        .header-nav { position: fixed; top: 0; left: 0; width: 280px; height: 100%; background: #fff; z-index: 1000; flex-direction: column; justify-content: flex-start; padding: 0; border-top: none; transform: translateX(-100%); transition: transform 0.3s ease-in-out; overflow-y: auto; } .header-nav.nav-open { transform: translateX(0); } .mobile-nav-header { display: flex; align-items: center; padding: 10px; background: #5A6D5A; color: #fff; } .mobile-nav-close { display: block; background: none; border: none; cursor: pointer; padding: 0 10px; } .mobile-nav-close svg { width: 24px; height: 24px; stroke: #fff; } .mobile-nav-account { flex-grow: 1; padding-left: 10px; } .mobile-nav-account span { display: block; font-size: 12px; } .mobile-nav-account a { font-size: 16px; font-weight: bold; } .header-nav ul { flex-direction: column; width: 100%; } .header-nav li { border-bottom: 1px solid #f0f0f0; } .header-nav li a { padding: 15px 20px; font-size: 14px; font-weight: normal; color: #333; text-transform: none; display: block; } .header-nav li.has-children > a { display: flex; justify-content: space-between; align-items: center; } .header-nav .chevron { display: block; width: 8px; height: 8px; border-right: 2px solid #555; border-bottom: 2px solid #555; transform: rotate(45deg); transition: transform 0.2s ease; } .header-nav li.item-open > a > .chevron { transform: rotate(225deg); } .header-nav .sub-menu { display: block; position: static; width: 100%; border: none; border-radius: 0; margin-top: 0; box-shadow: none; padding: 0; margin-left: 0; list-style: none; background: #f7f7f7; max-height: 0; overflow: hidden; transition: max-height 0.3s ease-out; } .header-nav li.item-open .sub-menu { max-height: 500px; } .header-nav .sub-menu li a { padding-left: 35px; font-size: 13px; color: #444; } .header-nav .sub-menu li a:hover { background-color: #f0f0f0; color: var(--green-accent); }
+        .header-nav { position: fixed; top: 0; left: 0; width: 280px; height: 100%; background: #fff; z-index: 1000; flex-direction: column; justify-content: flex-start; padding: 0; border-top: none; transform: translateX(-100%); transition: transform 0.3s ease-in-out; overflow-y: auto; } .header-nav.nav-open { transform: translateX(0); } .mobile-nav-header { display: flex; align-items: center; padding: 10px; background: var(--header-footer-bg); color: #fff; } .mobile-nav-close { display: block; background: none; border: none; cursor: pointer; padding: 0 10px; } .mobile-nav-close svg { width: 24px; height: 24px; stroke: #fff; } .mobile-nav-account { flex-grow: 1; padding-left: 10px; } .mobile-nav-account span { display: block; font-size: 12px; } .mobile-nav-account a { font-size: 16px; font-weight: bold; } .header-nav ul { flex-direction: column; width: 100%; } .header-nav li { border-bottom: 1px solid #f0f0f0; } .header-nav li a { padding: 15px 20px; font-size: 14px; font-weight: normal; color: #333; text-transform: none; display: block; } .header-nav li.has-children > a { display: flex; justify-content: space-between; align-items: center; } .header-nav .chevron { display: block; width: 8px; height: 8px; border-right: 2px solid #555; border-bottom: 2px solid #555; transform: rotate(45deg); transition: transform 0.2s ease; } .header-nav li.item-open > a > .chevron { transform: rotate(225deg); } .header-nav .sub-menu { display: block; position: static; width: 100%; border: none; border-radius: 0; margin-top: 0; box-shadow: none; padding: 0; margin-left: 0; list-style: none; background: #f7f7f7; max-height: 0; overflow: hidden; transition: max-height 0.3s ease-out; } .header-nav li.item-open .sub-menu { max-height: 500px; } .header-nav .sub-menu li a { padding-left: 35px; font-size: 13px; color: #444; } .header-nav .sub-menu li a:hover { background-color: #f0f0f0; color: var(--green-accent); }
         .modal-content { width: 90%; padding: 20px; } .modal-title { font-size: 1.2em; }
         .cart-modal { max-width: 100%; width: 100%; }
+    }
+</style>
+
+<style id="dynamic-colors-root">
+    :root {
+        --green-accent: <?php echo htmlspecialchars($configs['cor_acento']); ?>;
+        --header-footer-bg: <?php echo htmlspecialchars($configs['cor_fundo_header']); ?>;
+        --nav-bg: <?php echo htmlspecialchars($configs['cor_fundo_nav']); ?>;
+        --text-color-dark: <?php echo htmlspecialchars($configs['cor_texto_principal']); ?>;
+        --text-color-medium: <?php echo htmlspecialchars($configs['cor_texto_medio']); ?>;
+        --text-color-light: <?php echo htmlspecialchars($configs['cor_texto_claro']); ?>;
+        --border-color-light: <?php echo htmlspecialchars($configs['cor_borda_clara']); ?>;
+        --border-color-medium: <?php echo htmlspecialchars($configs['cor_borda_media']); ?>;
+        --error-color: <?php echo htmlspecialchars($configs['cor_erro']); ?>;
+        --success-color: <?php echo htmlspecialchars($configs['cor_sucesso']); ?>;
+
+        /* Borda da Nav (Dinâmica) */
+        --nav-border-top: <?php echo $nav_border_style; ?>;
+
+        /* Cores de Hover (Dinâmicas) */
+        --cor-acento-hover: <?php echo htmlspecialchars($cor_acento_hover); ?>;
+        --cor-acento-fundo-hover: <?php echo htmlspecialchars($cor_fundo_hover_claro); ?>;
     }
 </style>
 
@@ -224,14 +362,14 @@ try {
 
     <header>
         <div class="header-top">
-            <a href="#">Rastrear Pedido</a>
-            <a href="#">Ajuda e Suporte</a>
+            <a href="rastreio.php">Rastrear Pedido</a>
+            <a href="suporte.php">Ajuda e Suporte</a>
         </div>
 
         <div class="header-main">
             <button class="hamburger-menu" id="hamburger-btn">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
                 </svg>
             </button>
             <div class="logo">
@@ -243,7 +381,9 @@ try {
                 </a>
             </div>
             <div class="search-bar">
-                <form action="/buscar" method="GET"> <input type="search" name="q" placeholder="O que deseja procurar?">
+
+                <form action="buscar.php" method="GET">
+                    <input type="search" name="q" placeholder="O que deseja procurar?">
                     <button type="submit">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" /></svg>
                     </button>
@@ -276,7 +416,7 @@ try {
                         <?php endif; ?>
                     </div>
                 </div>
-                <div class="action-item" id="cart-trigger-btn"> <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993 1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
+                <div class="action-item" id="cart-trigger-btn"> <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
                     <div class="text-content">
                         <strong>Sacola</strong>
                         <span id="cart-item-count-header">0 Itens</span> </div>
@@ -320,4 +460,35 @@ try {
         </ul>
     </nav>
 
+</div>
+
+<div class="cart-overlay" id="cart-overlay"></div>
+<div class="cart-modal" id="cart-modal">
+    <div class="cart-header">
+        <div class="cart-header-title">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
+            <span>Sacola de Compras</span>
+        </div>
+        <button class="cart-close-btn" data-dismiss="modal">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 16 16">
+                   <path fill-rule="evenodd" d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"/>
+            </svg>
+        </button>
+    </div>
+    <div class="cart-body" id="cart-body-content">
+        <div class="cart-empty">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
+            <p>Sua sacola está vazia</p>
+        </div>
+    </div>
+    <div class="cart-footer">
+        <div class="cart-footer-info">
+            <p>* Calcule seu frete na página de finalização.</p>
+            <p>* Insira seu cupom de desconto na página de finalização.</p>
+        </div>
+        <div class="cart-footer-actions">
+            <a href="#" class="cart-continue-btn" data-dismiss="modal">< Continuar Comprando</a>
+            <a href="checkout.php" class="btn btn-primary cart-checkout-btn">COMPRAR AGORA</a>
+        </div>
+    </div>
 </div>

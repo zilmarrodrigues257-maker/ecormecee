@@ -7,12 +7,13 @@ if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== tru
 }
 
 require_once '../config/db.php'; // Conexão com o DB
+require_once '../funcoes.php'; // Para formatarDataHoraBR (no detalhe do pedido)
 date_default_timezone_set('America/Sao_Paulo'); // Garante fuso horário
 
 $message = '';
 $message_type = ''; // success, error, info, warning
 $edit_pedido = null;
-$is_editing_pedido = false; // Renomeado para $is_viewing_details
+$is_editing_pedido = false;
 $is_viewing_details = false;
 
 // Array de Status Permitidos
@@ -63,7 +64,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['update_status'])) {
 }
 
 // 2P. ATUALIZAR ENDEREÇO DO PEDIDO (Formulário de Detalhes)
-// Esta lógica permanece, pois o admin PODE precisar corrigir um endereço na tabela original 'enderecos'
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['update_endereco'])) {
     $pedido_id = filter_input(INPUT_POST, 'pedido_id', FILTER_VALIDATE_INT);
     $endereco_id = filter_input(INPUT_POST, 'endereco_id', FILTER_VALIDATE_INT);
@@ -77,39 +77,37 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['update_endereco'])) {
     $destinatario = trim(filter_input(INPUT_POST, 'destinatario', FILTER_SANITIZE_SPECIAL_CHARS));
 
     if (!$pedido_id || !$endereco_id) {
-         $message = "IDs inválidos para atualizar endereço."; $message_type = "error";
-         $is_viewing_details = true; $_GET['view_pedido'] = $pedido_id;
+          $message = "IDs inválidos para atualizar endereço."; $message_type = "error";
+          $is_viewing_details = true; $_GET['view_pedido'] = $pedido_id;
     } elseif (empty($endereco) || empty($numero) || empty($cidade) || empty($cep) || empty($destinatario)) {
-         $message = "Os campos Destinatário, CEP, Endereço, Número e Cidade são obrigatórios."; $message_type = "error";
-         $is_viewing_details = true; $_GET['view_pedido'] = $pedido_id;
+          $message = "Os campos Destinatário, CEP, Endereço, Número e Cidade são obrigatórios."; $message_type = "error";
+          $is_viewing_details = true; $_GET['view_pedido'] = $pedido_id;
     } else {
-         try {
-             // ATENÇÃO: Isso ainda edita a tabela 'enderecos'.
-             // Se a intenção é editar o endereço *deste pedido*, o UPDATE deveria ser na tabela 'pedidos'.
-             // Mantive a lógica original (editar a tabela 'enderecos').
-             $sql = "UPDATE enderecos SET endereco = :endereco, numero = :numero, complemento = :complemento, bairro = :bairro, cidade = :cidade, estado = :estado, cep = :cep, destinatario = :destinatario WHERE id = :id";
-             $stmt = $pdo->prepare($sql);
-             $stmt->execute([ 'endereco' => $endereco, 'numero' => $numero, 'complemento' => $complemento ?: null, 'bairro' => $bairro ?: null, 'cidade' => $cidade, 'estado' => $estado ?: null, 'cep' => $cep, 'destinatario' => $destinatario, 'id' => $endereco_id ]);
+          try {
+              // Edita o endereço na tabela 'enderecos' (que é a base)
+              $sql = "UPDATE enderecos SET endereco = :endereco, numero = :numero, complemento = :complemento, bairro = :bairro, cidade = :cidade, estado = :estado, cep = :cep, destinatario = :destinatario WHERE id = :id";
+              $stmt = $pdo->prepare($sql);
+              $stmt->execute([ 'endereco' => $endereco, 'numero' => $numero, 'complemento' => $complemento ?: null, 'bairro' => $bairro ?: null, 'cidade' => $cidade, 'estado' => $estado ?: null, 'cep' => $cep, 'destinatario' => $destinatario, 'id' => $endereco_id ]);
 
-             // Se você quiser que a edição do admin ATUALIZE os dados copiados no pedido (recomendado):
-             $sql_pedido_update = "UPDATE pedidos SET
-                endereco_destinatario = :destinatario, endereco_cep = :cep, endereco_logradouro = :endereco,
-                endereco_numero = :numero, endereco_complemento = :complemento, endereco_bairro = :bairro,
-                endereco_cidade = :cidade, endereco_estado = :estado
-             WHERE id = :pedido_id";
-             $stmt_pedido_update = $pdo->prepare($sql_pedido_update);
-             $stmt_pedido_update->execute([
-                'destinatario' => $destinatario, 'cep' => $cep, 'endereco' => $endereco,
-                'numero' => $numero, 'complemento' => $complemento ?: null, 'bairro' => $bairro ?: null,
-                'cidade' => $cidade, 'estado' => $estado ?: null, 'pedido_id' => $pedido_id
-             ]);
+              // ATUALIZA os dados copiados na tabela 'pedidos' (recomendado)
+              $sql_pedido_update = "UPDATE pedidos SET
+                  endereco_destinatario = :destinatario, endereco_cep = :cep, endereco_logradouro = :endereco,
+                  endereco_numero = :numero, endereco_complemento = :complemento, endereco_bairro = :bairro,
+                  endereco_cidade = :cidade, endereco_estado = :estado
+                  WHERE id = :pedido_id";
+              $stmt_pedido_update = $pdo->prepare($sql_pedido_update);
+              $stmt_pedido_update->execute([
+                  'destinatario' => $destinatario, 'cep' => $cep, 'endereco' => $endereco,
+                  'numero' => $numero, 'complemento' => $complemento ?: null, 'bairro' => $bairro ?: null,
+                  'cidade' => $cidade, 'estado' => $estado ?: null, 'pedido_id' => $pedido_id
+              ]);
 
-             $_SESSION['flash_message'] = "Endereço do Pedido #{$pedido_id} atualizado!"; $_SESSION['flash_type'] = "success";
-             header("Location: pedidos.php?view_pedido={$pedido_id}#edit-form"); exit;
-         } catch (PDOException $e) {
-             $message = "Erro ao atualizar endereço: Verifique o log."; $message_type = "error"; $is_viewing_details = true; $_GET['view_pedido'] = $pedido_id;
-             error_log("Erro update_endereco pedido {$pedido_id}, endereco {$endereco_id}: " . $e->getMessage());
-         }
+              $_SESSION['flash_message'] = "Endereço do Pedido #{$pedido_id} atualizado!"; $_SESSION['flash_type'] = "success";
+              header("Location: pedidos.php?view_pedido={$pedido_id}#edit-form"); exit;
+          } catch (PDOException $e) {
+              $message = "Erro ao atualizar endereço: Verifique o log."; $message_type = "error"; $is_viewing_details = true; $_GET['view_pedido'] = $pedido_id;
+              error_log("Erro update_endereco pedido {$pedido_id}, endereco {$endereco_id}: " . $e->getMessage());
+          }
     }
 }
 
@@ -135,6 +133,61 @@ if (isset($_GET['cancel_pedido'])) {
     header("Location: pedidos.php"); exit;
 }
 
+// ▼▼▼ INSERIR/ATUALIZAR RASTREIO E MUDAR STATUS ▼▼▼
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['salvar_rastreio'])) {
+    $pedido_id = filter_input(INPUT_POST, 'pedido_id', FILTER_VALIDATE_INT);
+    $transportadora = trim($_POST['transportadora_nome'] ?? '');
+    $codigo_rastreio = trim($_POST['codigo_rastreio'] ?? '');
+    $link_rastreio = trim($_POST['link_rastreio'] ?? '');
+    $data_envio = trim($_POST['data_envio'] ?? date('Y-m-d')); // Usa a data atual como fallback
+
+    if (!$pedido_id) {
+        $message = "ID do pedido inválido para rastreio."; $message_type = "error";
+    } elseif (empty($transportadora) || empty($codigo_rastreio)) {
+        $message = "Transportadora e Código de Rastreio são obrigatórios para marcar como 'Em Transporte'."; $message_type = "error";
+    } else {
+        try {
+            $pdo->beginTransaction();
+
+            // 1. UPSERT (Insert OR Update) na tabela rastreio
+            $sql_rastreio = "INSERT INTO rastreio (pedido_id, transportadora_nome, codigo_rastreio, link_rastreio, data_envio)
+                             VALUES (:pedido_id, :transportadora, :codigo, :link, :data_envio)
+                             ON CONFLICT (pedido_id) DO UPDATE
+                             SET transportadora_nome = EXCLUDED.transportadora_nome,
+                                 codigo_rastreio = EXCLUDED.codigo_rastreio,
+                                 link_rastreio = EXCLUDED.link_rastreio,
+                                 data_envio = EXCLUDED.data_envio";
+            $stmt_rastreio = $pdo->prepare($sql_rastreio);
+            $stmt_rastreio->execute([
+                ':pedido_id' => $pedido_id,
+                ':transportadora' => $transportadora,
+                ':codigo' => $codigo_rastreio,
+                ':link' => !empty($link_rastreio) ? $link_rastreio : null,
+                ':data_envio' => $data_envio // Salva a data informada
+            ]);
+
+            // 2. ATUALIZAR STATUS do pedido para 'EM TRANSPORTE'
+            $sql_status = "UPDATE pedidos SET status = 'EM TRANSPORTE' WHERE id = :id AND status NOT IN ('ENTREGUE', 'CANCELADO')";
+            $stmt_status = $pdo->prepare($sql_status);
+            $stmt_status->execute([':id' => $pedido_id]);
+
+            $pdo->commit();
+            $_SESSION['flash_message'] = "Rastreio cadastrado e Pedido #{$pedido_id} movido para 'EM TRANSPORTE'!";
+            $_SESSION['flash_type'] = "success";
+            header("Location: pedidos.php?view_pedido={$pedido_id}#rastreio-form");
+            exit;
+
+        } catch (PDOException $e) {
+            $pdo->rollBack();
+            $message = "Erro ao salvar rastreio: Verifique o log."; $message_type = "error";
+            error_log("Erro salvar_rastreio pedido {$pedido_id}: " . $e->getMessage());
+        }
+    }
+    // Força recarregar os detalhes em caso de erro
+    $is_viewing_details = true; $_GET['view_pedido'] = $pedido_id;
+}
+// ▲▲▲ FIM DO NOVO BLOCO PHP DE RASTREIO ▲▲▲
+
 
 // Verifica mensagens flash da sessão (após redirecionamentos)
 if (isset($_SESSION['flash_message']) && empty($message)) {
@@ -149,22 +202,23 @@ if (isset($_GET['view_pedido'])) {
     if ($id) {
         $is_viewing_details = true; // Flag para mostrar a view de detalhes
         try {
-            // ==========================================================
-            // CORREÇÃO SQL: Buscar dados copiados, remover JOINs desnecessários
-            // ==========================================================
             $stmt = $pdo->prepare("
-                SELECT p.*, u.nome AS nome_usuario, u.email AS email_usuario
+                SELECT
+                    p.*, u.nome AS nome_usuario, u.email AS email_usuario,
+                    r.transportadora_nome, r.codigo_rastreio, r.link_rastreio, r.data_envio
                 FROM pedidos p
                 LEFT JOIN usuarios u ON p.usuario_id = u.id
+                LEFT JOIN rastreio r ON p.id = r.pedido_id
                 WHERE p.id = :id
             ");
             $stmt->execute(['id' => $id]);
             $edit_pedido = $stmt->fetch(PDO::FETCH_ASSOC);
 
             if ($edit_pedido) {
+                // Busca Itens
                 $stmt_itens = $pdo->prepare("
                     SELECT ip.quantidade, ip.preco_unitario, (ip.preco_unitario * ip.quantidade) AS preco_total_calculado,
-                           prod.nome AS nome_produto, prod.imagem_url
+                            prod.nome AS nome_produto, prod.imagem_url
                     FROM pedidos_itens ip
                     JOIN produtos prod ON ip.produto_id = prod.id
                     WHERE ip.pedido_id = :pedido_id
@@ -178,10 +232,10 @@ if (isset($_GET['view_pedido'])) {
                 $message_type = "warning";
             }
         } catch (PDOException $e) {
-             $is_viewing_details = false;
-             $message = "Erro ao carregar detalhes do pedido: Verifique o log.";
-             $message_type = "error";
-             error_log("Erro view_pedido {$id}: " . $e->getMessage());
+              $is_viewing_details = false;
+              $message = "Erro ao carregar detalhes do pedido: Verifique o log.";
+              $message_type = "error";
+              error_log("Erro view_pedido {$id}: " . $e->getMessage());
         }
     } else {
         header("Location: pedidos.php");
@@ -192,18 +246,48 @@ if (isset($_GET['view_pedido'])) {
 
 // --- LEITURA DE DADOS (LISTA PRINCIPAL E CARDS) ---
 $all_pedidos = [];
-$stats = ['pendentes' => 0, 'aprovados_hoje' => 0, 'faturamento_mes' => 0.00];
+$total_records = 0; // CORREÇÃO: Inicializa a variável para evitar Warning em caso de erro.
+$stats = [ // Inicializa stats para evitar erros se a query falhar
+    'pendentes' => 0,
+    'aprovados_hoje' => 0,
+    'em_transporte' => 0,
+    'cancelados' => 0,
+    'faturamento_mes' => 0.00
+];
 
 try {
-    // Estatísticas
-    $stats['pendentes'] = $pdo->query("SELECT COUNT(*) FROM pedidos WHERE status = 'PENDENTE' OR status = 'AGUARDANDO PAGAMENTO'")->fetchColumn();
-    $stats['aprovados_hoje'] = $pdo->query("SELECT COUNT(*) FROM pedidos WHERE (status = 'APROVADO' OR status = 'ENTREGUE') AND DATE(criado_em) = CURRENT_DATE")->fetchColumn();
-    $stats['faturamento_mes'] = $pdo->query("SELECT SUM(valor_total) FROM pedidos WHERE (status = 'APROVADO' OR status = 'ENTREGUE') AND criado_em >= date_trunc('month', CURRENT_DATE)")->fetchColumn() ?? 0.00;
+    // Estatísticas ATUALIZADAS (Funil)
+    $hoje = date('Y-m-d');
+    $primeiro_dia_mes = date('Y-m-01');
+
+    // Consulta única para otimizar e incluir Cancelados e EM TRANSPORTE
+    $stmt_stats = $pdo->prepare("
+        SELECT
+            SUM(CASE WHEN status IN ('PENDENTE', 'AGUARDANDO PAGAMENTO') THEN 1 ELSE 0 END) AS pendentes,
+            SUM(CASE WHEN status IN ('APROVADO', 'ENTREGUE') AND DATE(criado_em) = :hoje THEN 1 ELSE 0 END) AS aprovados_hoje,
+            SUM(CASE WHEN status = 'EM TRANSPORTE' THEN 1 ELSE 0 END) AS em_transporte,
+            SUM(CASE WHEN status = 'CANCELADO' THEN 1 ELSE 0 END) AS cancelados,
+            SUM(CASE WHEN status IN ('APROVADO', 'PROCESSANDO', 'EM TRANSPORTE', 'ENTREGUE') AND criado_em >= :primeiro_dia_mes THEN valor_total ELSE 0 END) AS faturamento_mes
+        FROM pedidos
+    ");
+    $stmt_stats->execute([':hoje' => $hoje, ':primeiro_dia_mes' => $primeiro_dia_mes]);
+    // Sobrescreve $stats apenas se a query for bem-sucedida
+    $stats_data = $stmt_stats->fetch(PDO::FETCH_ASSOC);
+    if($stats_data) {
+        $stats = $stats_data;
+    }
 
     // Filtros
     $filter_id = preg_replace('/[^0-9]/', '', $_GET['filter_id'] ?? '');
     $filter_client = filter_input(INPUT_GET, 'filter_client', FILTER_SANITIZE_SPECIAL_CHARS);
     $filter_status = filter_input(INPUT_GET, 'filter_status', FILTER_SANITIZE_SPECIAL_CHARS);
+    $filter_produto = filter_input(INPUT_GET, 'filter_produto', FILTER_SANITIZE_SPECIAL_CHARS);
+    $filter_marca = filter_input(INPUT_GET, 'filter_marca', FILTER_SANITIZE_SPECIAL_CHARS);
+
+    // PAGINAÇÃO
+    $pedidos_per_page = 20;
+    $current_page = filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT) ?: 1;
+    $offset = ($current_page - 1) * $pedidos_per_page;
 
     $sql_where = [];
     $sql_params = [];
@@ -212,12 +296,66 @@ try {
     if (!empty($filter_client)) { $sql_where[] = "(u.nome ILIKE :client OR u.email ILIKE :client)"; $sql_params[':client'] = '%' . $filter_client . '%'; }
     if (!empty($filter_status) && array_key_exists(strtoupper($filter_status), $status_options)) { $sql_where[] = "p.status = :status"; $sql_params[':status'] = strtoupper($filter_status); }
 
+    // ==========================================================
+    // CORREÇÃO: Filtro Produto/Marca com JOIN na tabela MARCAS
+    // ==========================================================
+    if (!empty($filter_produto) || !empty($filter_marca)) {
+
+        $sub_query_where = [];
+        $sub_query_sql = "p.id IN (SELECT ip.pedido_id FROM pedidos_itens ip
+                                JOIN produtos pr ON ip.produto_id = pr.id
+                                LEFT JOIN marcas m ON pr.marca_id = m.id";
+
+        if (!empty($filter_produto)) {
+            $sub_query_where[] = "pr.nome ILIKE :produto_nome";
+            $sql_params[':produto_nome'] = '%' . $filter_produto . '%';
+        }
+        if (!empty($filter_marca)) {
+            // CORRIGIDO: de pr.marca para m.nome
+            $sub_query_where[] = "m.nome ILIKE :marca_nome";
+            $sql_params[':marca_nome'] = '%' . $filter_marca . '%';
+        }
+
+        $sub_query_sql .= " WHERE " . implode(" AND ", $sub_query_where) . ")";
+        $sql_where[] = $sub_query_sql;
+    }
+    // ==========================================================
+    // FIM DA CORREÇÃO
+    // ==========================================================
+
+
     $where_clause = !empty($sql_where) ? "WHERE " . implode(" AND ", $sql_where) : '';
 
-    // Query da Lista Principal
+    // Conta o total de registros para a paginação (com os filtros aplicados)
+    $sql_count = "SELECT COUNT(p.id)
+                  FROM pedidos p
+                  LEFT JOIN usuarios u ON p.usuario_id = u.id
+                  {$where_clause}";
+
+    $stmt_count = $pdo->prepare($sql_count);
+
+    $final_count_params = [];
+    foreach($sql_params as $key => $value) {
+        if ($key !== ':limit' && $key !== ':offset') {
+            $final_count_params[$key] = $value;
+        }
+    }
+
+    $stmt_count->execute($final_count_params);
+    $total_records = $stmt_count->fetchColumn();
+    $total_pages = ceil($total_records / $pedidos_per_page);
+
+
+    // Query da Lista Principal com PAGINAÇÃO
     $sql = "SELECT p.id, p.valor_total, p.status, p.criado_em, COALESCE(u.nome, 'N/A') AS nome_usuario, p.valor_frete, p.valor_subtotal
-            FROM pedidos p LEFT JOIN usuarios u ON p.usuario_id = u.id
-            {$where_clause} ORDER BY p.criado_em DESC";
+             FROM pedidos p LEFT JOIN usuarios u ON p.usuario_id = u.id
+             {$where_clause}
+             ORDER BY p.criado_em DESC
+             LIMIT :limit OFFSET :offset";
+
+    $sql_params[':limit'] = $pedidos_per_page;
+    $sql_params[':offset'] = $offset;
+
     $stmt_pedidos = $pdo->prepare($sql);
     $stmt_pedidos->execute($sql_params);
     $all_pedidos = $stmt_pedidos->fetchAll(PDO::FETCH_ASSOC);
@@ -235,7 +373,7 @@ function get_status_class($status) { $s = strtoupper($status ?? ''); if (in_arra
 function formatCurrency($value) { $numericValue = filter_var($value, FILTER_VALIDATE_FLOAT); if ($numericValue === false) { $numericValue = 0.00; } return 'R$ ' . number_format($numericValue, 2, ',', '.'); }
 // --- Fim Funções Helper ---
 
-$current_page = basename($_SERVER['PHP_SELF']);
+$current_page_file = basename($_SERVER['PHP_SELF']);
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
@@ -249,180 +387,272 @@ $current_page = basename($_SERVER['PHP_SELF']);
     <script src="https://cdn.jsdelivr.net/particles.js/2.0.0/particles.min.js"></script>
     <style>
         /* ==========================================================
-           CSS COMPLETO DO PAINEL ADMIN
-           (Omitido por brevidade, mas está no seu arquivo original)
-           ========================================================== */
-        :root {
-            --primary-color: #4a69bd; --secondary-color: #6a89cc; --text-color: #f9fafb;
-            --light-text-color: #9ca3af; --border-color: rgba(255, 255, 255, 0.1); --background-color: #111827;
-            --sidebar-color: #1f2937; --glass-background: rgba(31, 41, 55, 0.7);
-            --success-bg: rgba(40, 167, 69, 0.3); --success-text: #c3e6cb; --success-border: rgba(40, 167, 69, 0.5);
-            --error-bg: rgba(220, 53, 69, 0.3); --error-text: #f5c6cb; --error-border: rgba(220, 53, 69, 0.5);
-            --info-bg: rgba(0, 123, 255, 0.2); --info-text: #bee5eb; --info-border: rgba(0, 123, 255, 0.4);
-            --warning-bg: rgba(255, 193, 7, 0.2); --warning-text: #ffeeba; --warning-border: rgba(255, 193, 7, 0.4);
-            --danger-color: #e74c3c; --danger-color-hover: #c0392b;
-            --sidebar-width: 240px; --border-radius: 8px; --box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4);
-            /* Status Específicos */
-            --status-aprovado-rgb: 40, 167, 69; --status-pendente-rgb: 255, 193, 7;
-            --status-cancelado-rgb: 220, 53, 69; --status-processando-rgb: 23, 162, 184; --status-inativo-rgb: 108, 117, 125;
-            --status-aprovado: #28a745; --status-pendente: #ffc107; --status-cancelado: #dc3545; --status-processando: #17a2b8; --status-inativo: #6c757d;
-        }
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Poppins', sans-serif; background-color: var(--background-color); color: var(--text-color); display: flex; min-height: 100vh; overflow-x: hidden; line-height: 1.6;}
-        #particles-js { position: fixed; width: 100%; height: 100%; top: 0; left: 0; z-index: -1; opacity: 0.6; }
-        a { color: var(--primary-color); text-decoration: none; transition: color 0.2s ease;} a:hover { color: var(--secondary-color); text-decoration: underline;}
+            CSS COMPLETO DO PAINEL ADMIN (Base no Produtos.php)
+            + Estilos de pedidos.php
+            ========================================================== */
+          :root {
+              --primary-color: #4a69bd; --secondary-color: #6a89cc; --text-color: #f9fafb;
+              --light-text-color: #9ca3af; --border-color: rgba(255, 255, 255, 0.1); --background-color: #111827;
+              --sidebar-color: #1f2937; --glass-background: rgba(31, 41, 55, 0.7);
+              --success-bg: rgba(40, 167, 69, 0.3); --success-text: #c3e6cb; --success-border: rgba(40, 167, 69, 0.5);
+              --error-bg: rgba(220, 53, 69, 0.3); --error-text: #f5c6cb; --error-border: rgba(220, 53, 69, 0.5);
+              --info-bg: rgba(0, 123, 255, 0.2); --info-text: #bee5eb; --info-border: rgba(0, 123, 255, 0.4);
+              --warning-bg: rgba(255, 193, 7, 0.2); --warning-text: #ffeeba; --warning-border: rgba(255, 193, 7, 0.4);
+              --danger-color: #e74c3c; --danger-color-hover: #c0392b;
+              --sidebar-width: 240px; --border-radius: 8px; --box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4);
+              /* Status Específicos */
+              --status-aprovado-rgb: 40, 167, 69; --status-pendente-rgb: 255, 193, 7;
+              --status-cancelado-rgb: 220, 53, 69; --status-processando-rgb: 23, 162, 184; --status-inativo-rgb: 108, 117, 125;
+              --status-aprovado: #28a745; --status-pendente: #ffc107; --status-cancelado: #dc3545; --status-processando: #17a2b8; --status-inativo: #6c757d;
+          }
+          * { margin: 0; padding: 0; box-sizing: border-box; }
+          body { font-family: 'Poppins', sans-serif; background-color: var(--background-color); color: var(--text-color); display: flex; min-height: 100vh; overflow-x: hidden; line-height: 1.6;}
+          #particles-js { position: fixed; width: 100%; height: 100%; top: 0; left: 0; z-index: -1; opacity: 0.6; }
+          a { color: var(--primary-color); text-decoration: none; transition: color 0.2s ease;} a:hover { color: var(--secondary-color); text-decoration: underline;}
 
-        /* --- Sidebar --- */
-        .sidebar { width: var(--sidebar-width); background-color: var(--sidebar-color); height: 100vh; position: fixed; left: 0; top: 0; padding: 1.5rem; display: flex; flex-direction: column; border-right: 1px solid var(--border-color); z-index: 1000; transition: transform 0.3s ease; box-shadow: var(--box-shadow); }
-        .sidebar .logo-area { display: flex; flex-direction: column; align-items: center; margin-bottom: 1rem; } .sidebar .logo-circle { width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 0.5rem; box-shadow: 0 0 10px rgba(74, 105, 189, 0.6); overflow: hidden; background-color: #fff; } .sidebar .logo-circle svg { color: var(--primary-color); width: 24px; height: 24px; } .sidebar .logo-text { font-size: 1rem; font-weight: 600; color: var(--text-color); text-align: center; } .sidebar .divider { width: 100%; height: 1px; background-color: var(--border-color); margin: 1rem 0; } .sidebar nav { flex-grow: 1; } .sidebar nav a { display: flex; align-items: center; gap: 0.8rem; padding: 0.8rem 1rem; color: var(--light-text-color); text-decoration: none; border-radius: var(--border-radius); margin-bottom: 0.5rem; transition: all 0.3s ease; border: 1px solid transparent; background-color: transparent; } .sidebar nav a:hover, .sidebar nav a.active { background-color: var(--glass-background); color: var(--text-color); border-color: var(--primary-color); box-shadow: 0 2px 8px rgba(74, 105, 189, 0.4); } .sidebar nav a svg { width: 20px; height: 20px; flex-shrink: 0; } .user-profile { position: relative; margin-top: auto; background-color: var(--glass-background); padding: 0.75rem; border-radius: var(--border-radius); display: flex; align-items: center; gap: 1rem; cursor: pointer; border: 1px solid var(--border-color); transition: all 0.3s ease; } .user-profile:hover { border-color: var(--primary-color); } .avatar { width: 35px; height: 35px; border-radius: 50%; background-color: var(--primary-color); display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 0.9rem; } .user-info .user-name { font-weight: 600; font-size: 0.85rem; line-height: 1.2; } .user-info .user-level { font-size: 0.7rem; color: var(--light-text-color); } .profile-dropdown { position: absolute; bottom: calc(100% + 10px); left: 0; width: 100%; background-color: #2c3a4f; border-radius: var(--border-radius); border: 1px solid var(--border-color); padding: 0.5rem; z-index: 20; visibility: hidden; opacity: 0; transform: translateY(10px); transition: all 0.3s ease; } .profile-dropdown.show { visibility: visible; opacity: 1; transform: translateY(0); } .profile-dropdown a { display: flex; gap: 0.75rem; padding: 0.75rem; color: var(--light-text-color); font-size: 0.85rem; border-radius: 6px; } .profile-dropdown a:hover { background-color: var(--glass-background); color: var(--text-color); }
-        .sidebar nav .sidebar-submenu { padding-left: 20px; margin-top: -5px; margin-bottom: 5px; overflow: hidden; transition: max-height 0.3s ease-out; max-height: 0; } .sidebar nav .sidebar-submenu.open { max-height: 500px; } .sidebar nav a.has-children { display: flex; justify-content: space-between; align-items: center; } .sidebar nav a .menu-chevron { width: 16px; height: 16px; color: var(--light-text-color); transition: transform 0.3s ease; } .sidebar nav a.open .menu-chevron { transform: rotate(90deg); }
+          /* --- Sidebar --- */
+          .sidebar { width: var(--sidebar-width); background-color: var(--sidebar-color); height: 100vh; position: fixed; left: 0; top: 0; padding: 1.5rem; display: flex; flex-direction: column; border-right: 1px solid var(--border-color); z-index: 1000; transition: transform 0.3s ease; box-shadow: var(--box-shadow); }
+          .sidebar .logo-area { display: flex; flex-direction: column; align-items: center; margin-bottom: 1rem; } .sidebar .logo-circle { width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 0.5rem; box-shadow: 0 0 10px rgba(74, 105, 189, 0.6); overflow: hidden; background-color: #fff; } .sidebar .logo-circle svg { color: var(--primary-color); width: 24px; height: 24px; } .sidebar .logo-text { font-size: 1rem; font-weight: 600; color: var(--text-color); text-align: center; } .sidebar .divider { width: 100%; height: 1px; background-color: var(--border-color); margin: 1rem 0; } .sidebar nav { flex-grow: 1; } .sidebar nav a { display: flex; align-items: center; gap: 0.8rem; padding: 0.8rem 1rem; color: var(--light-text-color); text-decoration: none; border-radius: var(--border-radius); margin-bottom: 0.5rem; transition: all 0.3s ease; border: 1px solid transparent; background-color: transparent; } .sidebar nav a:hover, .sidebar nav a.active { background-color: var(--glass-background); color: var(--text-color); border-color: var(--primary-color); box-shadow: 0 2px 8px rgba(74, 105, 189, 0.4); } .sidebar nav a svg { width: 20px; height: 20px; flex-shrink: 0; } .user-profile { position: relative; margin-top: auto; background-color: var(--glass-background); padding: 0.75rem; border-radius: var(--border-radius); display: flex; align-items: center; gap: 1rem; cursor: pointer; border: 1px solid var(--border-color); transition: all 0.3s ease; } .user-profile:hover { border-color: var(--primary-color); } .avatar { width: 35px; height: 35px; border-radius: 50%; background-color: var(--primary-color); display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 0.9rem; } .user-info .user-name { font-weight: 600; font-size: 0.85rem; line-height: 1.2; } .user-info .user-level { font-size: 0.7rem; color: var(--light-text-color); } .profile-dropdown { position: absolute; bottom: calc(100% + 10px); left: 0; width: 100%; background-color: #2c3a4f; border-radius: var(--border-radius); border: 1px solid var(--border-color); padding: 0.5rem; z-index: 20; visibility: hidden; opacity: 0; transform: translateY(10px); transition: all 0.3s ease; } .profile-dropdown.show { visibility: visible; opacity: 1; transform: translateY(0); } .profile-dropdown a { display: flex; gap: 0.75rem; padding: 0.75rem; color: var(--light-text-color); font-size: 0.85rem; border-radius: 6px; } .profile-dropdown a:hover { background-color: var(--glass-background); color: var(--text-color); }
+          .sidebar nav .sidebar-submenu { padding-left: 20px; margin-top: -5px; margin-bottom: 5px; overflow: hidden; transition: max-height 0.3s ease-out; max-height: 0; } .sidebar nav .sidebar-submenu.open { max-height: 500px; } .sidebar nav a.has-children { display: flex; justify-content: space-between; align-items: center; } .sidebar nav a .menu-chevron { width: 16px; height: 16px; color: var(--light-text-color); transition: transform 0.3s ease; } .sidebar nav a.open .menu-chevron { transform: rotate(90deg); }
 
-        /* --- Conteúdo Principal --- */
-        .main-content { margin-left: var(--sidebar-width); flex-grow: 1; padding: 2rem 2.5rem; min-height: 100vh; overflow-y: auto; transition: margin-left 0.3s ease, width 0.3s ease; width: calc(100% - var(--sidebar-width)); }
-        .content-header { margin-bottom: 2rem; background: var(--glass-background); padding: 1.5rem 2rem; border-radius: var(--border-radius); border: 1px solid var(--border-color); backdrop-filter: blur(5px); }
-        .content-header h1 { font-size: 1.8rem; font-weight: 600; color: var(--primary-color); margin: 0 0 0.25rem 0; }
-        .content-header p { font-size: 1rem; color: var(--light-text-color); margin: 0; }
+          /* --- Conteúdo Principal --- */
+          .main-content {
+              margin-left: var(--sidebar-width);
+              flex-grow: 1;
+              padding: 2rem 2.5rem;
+              min-height: 100vh;
+              overflow-y: auto;
+              transition: margin-left 0.3s ease, width 0.3s ease;
+              width: calc(100% - var(--sidebar-width));
+          }
+          .content-header { margin-bottom: 2rem; background: var(--glass-background); padding: 1.5rem 2rem; border-radius: var(--border-radius); border: 1px solid var(--border-color); backdrop-filter: blur(5px); }
+          .content-header h1 { font-size: 1.8rem; font-weight: 600; color: var(--primary-color); margin: 0 0 0.25rem 0; }
+          .content-header p { font-size: 1rem; color: var(--light-text-color); margin: 0; }
 
-        /* --- Stat Cards (do index.php) --- */
-         .dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 2rem; margin-bottom: 2.5rem; }
-         .stat-card { background: var(--glass-background); padding: 1.5rem; border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--box-shadow); text-align: left; display: flex; flex-direction: column; justify-content: space-between; }
-         .stat-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
-         .stat-card-header h4 { font-size: 1rem; color: var(--light-text-color); margin: 0; font-weight: 500; }
-         .stat-card-header .icon { font-size: 1.5rem; color: var(--primary-color); }
-         .stat-card-header .icon svg { width: 24px; height: 24px; }
-         .stat-card .value { font-size: 2.5rem; font-weight: 700; color: var(--text-color); line-height: 1.2; }
-         .stat-card.highlight .value, .stat-card.highlight .icon { color: var(--warning-text); }
-         .stat-card.success .value, .stat-card.success .icon { color: var(--success-text); }
-         .stat-card.info .value, .stat-card.info .icon { color: var(--info-text); }
+          /* --- Seções CRUD --- */
+          .crud-section { margin-bottom: 2.5rem; }
+          .crud-section h3 { font-size: 1.25rem; color: var(--text-color); margin-bottom: 1.25rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border-color); font-weight: 600; }
+          .form-container, .list-container, .detail-container, .filter-container { background: var(--glass-background); padding: 1.5rem 2rem; border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--box-shadow); margin-bottom: 2rem; backdrop-filter: blur(5px); }
 
-        /* --- Seções CRUD --- */
-        .crud-section { margin-bottom: 2.5rem; }
-        .crud-section h3 { font-size: 1.25rem; color: var(--text-color); margin-bottom: 1.25rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border-color); font-weight: 600; }
-        .form-container, .list-container, .detail-container, .filter-container { background: var(--glass-background); padding: 1.5rem 2rem; border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--box-shadow); margin-bottom: 2rem; backdrop-filter: blur(5px); }
+          /* --- Estilos Detalhes do Pedido (Específico pedidos.php) --- */
+          .detail-container h4 { font-size: 1.1rem; color: var(--primary-color); margin: 1.5rem 0 1rem 0; font-weight: 600; border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem; }
+          .detail-container h4:first-of-type { margin-top: 0; }
+          .info-card { background-color: rgba(0,0,0, 0.15); padding: 1rem 1.5rem; border-radius: var(--border-radius); border: 1px solid rgba(255, 255, 255, 0.08); height: 100%; display: flex; flex-direction: column;}
+          .detail-info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem; margin-bottom: 1.5rem; }
+          .detail-block h5 { color: var(--primary-color); font-size: 0.9rem; margin-bottom: 0.5rem; text-transform: uppercase; font-weight: 600;}
+          .detail-block p { font-size: 0.9rem; color: var(--light-text-color); margin: 0; line-height: 1.6;}
+          .detail-block p strong { color: var(--text-color); font-weight: 500;}
+          .detail-block span[class^="status-"] { display: inline-block; padding: 0.2em 0.6em; border-radius: 1em; font-size: 0.8em; font-weight: 600; }
+          .detail-total { color: var(--status-aprovado); font-weight: 600; font-size: 1rem;}
+          .address-card { background-color: rgba(0,0,0, 0.15); padding: 0; border-radius: var(--border-radius); border: 1px solid rgba(255, 255, 255, 0.08); margin-bottom: 1.5rem; overflow: hidden; }
+          .address-display { padding: 1.25rem 1.5rem; display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; border-bottom: 1px solid transparent; transition: border-color 0.4s ease-out; }
+          .address-card.editing .address-display { border-bottom-color: var(--border-color); }
+          .address-display p { font-size: 0.9rem; line-height: 1.6; color: var(--light-text-color); margin: 0;}
+          .address-display p strong { color: var(--text-color); font-weight: 600; display: block; margin-bottom: 0.25rem;}
+          .address-display .btn-toggle-edit { background-color: var(--secondary-color); color: var(--text-color); padding: 0.4rem 0.8rem; border-radius: var(--border-radius); font-size: 0.8em; cursor: pointer; border: none; transition: background-color 0.2s; white-space: nowrap;}
+          .address-display .btn-toggle-edit:hover { background-color: var(--primary-color); }
+          #endereco-edit-form { max-height: 0; overflow: hidden; transition: max-height 0.4s ease-out, padding 0.4s ease-out; padding: 0 1.5rem; background: rgba(0, 0, 0, 0.1); }
+          #endereco-edit-form.open { max-height: 700px; padding: 1.5rem; }
+          #rastreio-edit-form { background: rgba(0, 0, 0, 0.1); padding: 1.5rem; border-radius: var(--border-radius); margin-top: 1.5rem;}
+          .rastreio-info p { margin-bottom: 0.5rem; }
+          .rastreio-info a { font-weight: 600; text-decoration: underline; }
+          .rastreio-info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 1rem;}
+          .item-list-table { margin: 0; width: 100%; border: none; min-width: auto; }
+          .item-list-table img { width: 40px; height: 40px; object-fit: contain; vertical-align: middle; background-color: rgba(255,255,255,0.1); border-radius: 4px; margin-right: 10px;}
+          .item-list-table td:first-child { display: flex; align-items: center; gap: 10px; }
+          .item-list-table th, .item-list-table td { padding: 0.75rem 1rem; border-radius: 0; }
+          .item-list-table tbody tr:last-child td { border-bottom: none;}
 
-        /* --- Estilos Detalhes do Pedido --- */
-        .detail-container h4 { font-size: 1.1rem; color: var(--primary-color); margin: 1.5rem 0 1rem 0; font-weight: 600; border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem; }
-        .detail-container h4:first-of-type { margin-top: 0; }
-        .info-card { background-color: rgba(0,0,0, 0.15); padding: 1rem 1.5rem; border-radius: var(--border-radius); border: 1px solid rgba(255, 255, 255, 0.08); height: 100%; display: flex; flex-direction: column;}
-        .detail-info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem; margin-bottom: 1.5rem; }
-        .detail-block h5 { color: var(--primary-color); font-size: 0.9rem; margin-bottom: 0.5rem; text-transform: uppercase; font-weight: 600;}
-        .detail-block p { font-size: 0.9rem; color: var(--light-text-color); margin: 0; line-height: 1.6;}
-        .detail-block p strong { color: var(--text-color); font-weight: 500;}
-        .detail-block span[class^="status-"] { display: inline-block; padding: 0.2em 0.6em; border-radius: 1em; font-size: 0.8em; font-weight: 600; }
-        .detail-total { color: var(--status-aprovado); font-weight: 600; font-size: 1rem;}
-        .address-card { background-color: rgba(0,0,0, 0.15); padding: 0; border-radius: var(--border-radius); border: 1px solid rgba(255, 255, 255, 0.08); margin-bottom: 1.5rem; overflow: hidden; }
-        .address-display { padding: 1.25rem 1.5rem; display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; border-bottom: 1px solid transparent; transition: border-color 0.4s ease-out; }
-        .address-card.editing .address-display { border-bottom-color: var(--border-color); }
-        .address-display p { font-size: 0.9rem; line-height: 1.6; color: var(--light-text-color); margin: 0;}
-        .address-display p strong { color: var(--text-color); font-weight: 600; display: block; margin-bottom: 0.25rem;}
-        .address-display .btn-toggle-edit { background-color: var(--secondary-color); color: var(--text-color); padding: 0.4rem 0.8rem; border-radius: var(--border-radius); font-size: 0.8em; cursor: pointer; border: none; transition: background-color 0.2s; white-space: nowrap;}
-        .address-display .btn-toggle-edit:hover { background-color: var(--primary-color); }
-        #endereco-edit-form { max-height: 0; overflow: hidden; transition: max-height 0.4s ease-out, padding 0.4s ease-out; padding: 0 1.5rem; background: rgba(0, 0, 0, 0.1); }
-        #endereco-edit-form.open { max-height: 700px; padding: 1.5rem; }
 
-        /* --- Formulários --- */
-        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem 1.5rem; }
-        .form-group { margin-bottom: 1rem; }
-        .form-group label { display: block; margin-bottom: 0.5rem; font-size: 0.85em; font-weight: 500; color: var(--light-text-color); text-transform: uppercase; }
-        .form-group input[type="text"], .form-group input[type="email"], .form-group input[type="date"], .form-group input[type="number"], .form-group textarea, .form-group select { width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--border-color); border-radius: var(--border-radius); background-color: rgba(0, 0, 0, 0.2); color: var(--text-color); box-sizing: border-box; font-size: 0.9em; transition: border-color 0.3s ease, box-shadow 0.3s ease; }
-        .form-group input:focus, .form-group textarea:focus, .form-group select:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 2px rgba(74, 105, 189, 0.4); }
-        .form-group textarea { resize: vertical; min-height: 80px; }
-        .form-group input[type="date"] { color-scheme: dark; }
+          /* --- Formulários --- */
+          .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem 1.5rem; }
+          .form-group { margin-bottom: 1rem; }
+          .form-group label { display: block; margin-bottom: 0.5rem; font-size: 0.85em; font-weight: 500; color: var(--light-text-color); text-transform: uppercase; }
+          .form-group input[type="text"], .form-group input[type="email"], .form-group input[type="date"], .form-group input[type="number"], .form-group textarea, .form-group input[type="url"], .form-group select { width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--border-color); border-radius: var(--border-radius); background-color: rgba(0, 0, 0, 0.2); color: var(--text-color); box-sizing: border-box; font-size: 0.9em; transition: border-color 0.3s ease, box-shadow 0.3s ease; }
+          .form-group input:focus, .form-group textarea:focus, .form-group select:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 2px rgba(74, 105, 189, 0.4); }
+          .form-group textarea { resize: vertical; min-height: 80px; }
+          .form-group input[type="date"] { color-scheme: dark; }
 
-        .form-actions { display: flex; gap: 1rem; margin-top: 1.5rem; justify-content: flex-end; flex-wrap: wrap; }
-        .btn { padding: 0.65rem 1.2rem; background-color: var(--primary-color); color: #fff; border: none; border-radius: var(--border-radius); cursor: pointer; font-weight: 600; transition: all 0.3s ease; font-size: 0.9em; display: inline-block; text-decoration: none; }
-        .btn:hover { background-color: var(--secondary-color); transform: translateY(-1px); text-decoration: none; color: #fff;}
-        .btn.update { background-color: #28a745; }
-        .btn.update:hover { background-color: #218838; }
-        .btn.cancel { background-color: var(--light-text-color); color: var(--background-color) !important; }
-        .btn.cancel:hover { background-color: #bbb; }
-        .btn.danger { background-color: var(--danger-color); }
-        .btn.danger:hover { background-color: var(--danger-color-hover); }
+          .form-actions { display: flex; gap: 1rem; margin-top: 1.5rem; justify-content: flex-end; flex-wrap: wrap; }
+          .btn { padding: 0.65rem 1.2rem; background-color: var(--primary-color); color: #fff; border: none; border-radius: var(--border-radius); cursor: pointer; font-weight: 600; transition: all 0.3s ease; font-size: 0.9em; display: inline-block; text-decoration: none; }
+          .btn:hover { background-color: var(--secondary-color); transform: translateY(-1px); text-decoration: none; color: #fff;}
+          .btn.update { background-color: #28a745; }
+          .btn.update:hover { background-color: #218838; }
+          .btn.cancel { background-color: var(--light-text-color); color: var(--background-color) !important; }
+          .btn.cancel:hover { background-color: #bbb; }
+          .btn.danger { background-color: var(--danger-color); }
+          .btn.danger:hover { background-color: var(--danger-color-hover); }
 
-        .filter-container .form-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: flex-end; }
-        .filter-container .form-actions { margin-top: 0; }
+          .filter-container .form-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: flex-end; }
+          .filter-container .form-actions { margin-top: 0; }
 
-        /* --- Tabelas --- */
-        .list-container { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-        .list-container table { width: 100%; border-collapse: collapse; margin-top: 1rem; background-color: var(--glass-background); border-radius: var(--border-radius); overflow: hidden; border: 1px solid var(--border-color); min-width: 800px; }
-        .list-container th, .list-container td { padding: 0.9rem 1rem; text-align: left; border-bottom: 1px solid var(--border-color); font-size: 0.85em; }
-        .list-container th { background-color: rgba(0,0,0,0.2); font-weight: 600; color: var(--light-text-color); text-transform: uppercase; letter-spacing: 0.5px; }
-        .list-container td { color: var(--text-color); }
-        .list-container tbody tr:last-child td { border-bottom: none; }
-        .list-container tbody tr:hover { background-color: rgba(255, 255, 255, 0.03); }
-        .list-container td.actions { white-space: nowrap; text-align: right; }
-        .list-container .actions a, .list-container .actions button { color: var(--primary-color); text-decoration: none; margin-left: 1rem; font-weight: 500; background: none; border: none; font-size: 1em; font-family: inherit; cursor: pointer; }
-        .list-container .actions a:hover, .list-container .actions button:hover { color: var(--secondary-color); text-decoration: underline;}
-        .list-container .actions .action-icon { color: var(--light-text-color); text-decoration: none; font-size: 0.9em;}
-        .list-container .actions .action-icon:hover { color: var(--primary-color); }
-        .list-container .actions .action-icon.delete:hover { color: var(--danger-color); }
-        .list-container .actions .action-icon svg { width: 18px; height: 18px; vertical-align: middle; }
+          /* --- Tabelas --- */
+          .list-container { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+          .list-container table { width: 100%; border-collapse: collapse; margin-top: 1rem; background-color: var(--glass-background); border-radius: var(--border-radius); overflow: hidden; border: 1px solid var(--border-color); min-width: 800px; }
+          .list-container th, .list-container td { padding: 0.9rem 1rem; text-align: left; border-bottom: 1px solid var(--border-color); font-size: 0.85em; }
+          .list-container th { background-color: rgba(0,0,0,0.2); font-weight: 600; color: var(--light-text-color); text-transform: uppercase; letter-spacing: 0.5px; }
+          .list-container td { color: var(--text-color); }
+          .list-container tbody tr:last-child td { border-bottom: none; }
+          .list-container tbody tr:hover { background-color: rgba(255, 255, 255, 0.03); }
+          .list-container td.actions { white-space: nowrap; text-align: right; }
+          .list-container .actions a, .list-container .actions button { color: var(--primary-color); text-decoration: none; margin-left: 1rem; font-weight: 500; background: none; border: none; font-size: 1em; font-family: inherit; cursor: pointer; }
+          .list-container .actions a:hover, .list-container .actions button:hover { color: var(--secondary-color); text-decoration: none;}
+          .list-container .actions .action-icon { color: var(--light-text-color); text-decoration: none; font-size: 0.9em;}
+          .list-container .actions .action-icon:hover { color: var(--primary-color); }
+          .list-container .actions .action-icon.delete:hover, .list-container .actions .action-icon.danger:hover { color: var(--danger-color); }
+          .list-container .actions .action-icon svg { width: 18px; height: 18px; vertical-align: middle; }
 
-        .item-list-table { margin: 0; width: 100%; border: none; min-width: auto; }
-        .item-list-table img { width: 40px; height: 40px; object-fit: contain; vertical-align: middle; background-color: rgba(255,255,255,0.1); border-radius: 4px; margin-right: 10px;}
-        .item-list-table td:first-child { display: flex; align-items: center; gap: 10px; }
-        .item-list-table th, .item-list-table td { padding: 0.75rem 1rem; border-radius: 0; }
-        .item-list-table tbody tr:last-child td { border-bottom: none;}
+          span[class^="status-"] { padding: 0.3em 0.7em; border-radius: 1em; font-size: 0.75em; font-weight: 600; text-transform: uppercase; white-space: nowrap; }
+          .status-aprovado { background-color: rgba(var(--status-aprovado-rgb), 0.15); color: var(--status-aprovado); }
+          .status-pendente { background-color: rgba(var(--status-pendente-rgb), 0.15); color: var(--status-pendente); }
+          .status-cancelado { background-color: rgba(var(--status-cancelado-rgb), 0.15); color: var(--status-cancelado); }
+          .status-processando { background-color: rgba(var(--status-processando-rgb), 0.15); color: var(--status-processando); }
+          .status-inativo { background-color: rgba(var(--status-inativo-rgb), 0.15); color: var(--status-inativo); }
 
-        span[class^="status-"] { padding: 0.3em 0.7em; border-radius: 1em; font-size: 0.75em; font-weight: 600; text-transform: uppercase; white-space: nowrap; }
-        .status-aprovado { background-color: rgba(var(--status-aprovado-rgb), 0.15); color: var(--status-aprovado); }
-        .status-pendente { background-color: rgba(var(--status-pendente-rgb), 0.15); color: var(--status-pendente); }
-        .status-cancelado { background-color: rgba(var(--status-cancelado-rgb), 0.15); color: var(--status-cancelado); }
-        .status-processando { background-color: rgba(var(--status-processando-rgb), 0.15); color: var(--status-processando); }
-        .status-inativo { background-color: rgba(var(--status-inativo-rgb), 0.15); color: var(--status-inativo); }
+          /* --- Mensagens --- */
+          .message { padding: 1rem; border-radius: var(--border-radius); margin-bottom: 1.5rem; font-weight: 600; border: 1px solid transparent; backdrop-filter: blur(3px); }
+          .message.success { background-color: var(--success-bg); color: var(--success-text); border-color: rgba(40, 167, 69, 0.5); }
+          .message.error { background-color: var(--error-bg); color: var(--error-text); border-color: rgba(220, 53, 69, 0.5); }
+          .message.info { background-color: var(--info-bg); color: var(--info-text); border-color: rgba(0, 123, 255, 0.4); }
+          .message.warning { background-color: var(--warning-bg); color: var(--warning-text); border-color: rgba(255, 193, 7, 0.4); }
 
-        /* --- Modal de Confirmação --- */
-        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(5px); z-index: 2000; display: none; opacity: 0; transition: opacity 0.3s ease; }
-        .modal-overlay.active { display: block; opacity: 1; }
-        .modal-container { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--sidebar-color); border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--box-shadow); z-index: 2001; width: 90%; max-width: 450px; opacity: 0; transform: translate(-50%, -40%) scale(0.95); transition: all 0.3s ease; }
-        .modal-overlay.active .modal-container { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-        .modal-header { padding: 1.5rem 2rem; border-bottom: 1px solid var(--border-color); }
-        .modal-header h4 { margin: 0; font-size: 1.25rem; color: var(--text-color); }
-        .modal-body { padding: 2rem; }
-        .modal-body p { margin: 0; color: var(--light-text-color); font-size: 0.95em; line-height: 1.7; }
-        .modal-footer { padding: 1.5rem 2rem; background-color: rgba(0,0,0,0.2); border-top: 1px solid var(--border-color); border-bottom-left-radius: var(--border-radius); border-bottom-right-radius: var(--border-radius); display: flex; justify-content: flex-end; gap: 1rem; }
+          /* --- Modal de Confirmação --- */
+          .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(5px); z-index: 2000; display: none; opacity: 0; transition: opacity 0.3s ease; }
+          .modal-overlay.active { display: block; opacity: 1; }
+          .modal-container { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--sidebar-color); border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--box-shadow); z-index: 2001; width: 90%; max-width: 450px; opacity: 0; transform: translate(-50%, -40%) scale(0.95); transition: all 0.3s ease; }
+          .modal-overlay.active .modal-container { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+          .modal-header { padding: 1.5rem 2rem; border-bottom: 1px solid var(--border-color); }
+          .modal-header h4 { margin: 0; font-size: 1.25rem; color: var(--text-color); }
+          .modal-body { padding: 2rem; }
+          .modal-body p { margin: 0; color: var(--light-text-color); font-size: 0.95em; line-height: 1.7; }
+          .modal-footer { padding: 1.5rem 2rem; background-color: rgba(0,0,0,0.2); border-top: 1px solid var(--border-color); border-bottom-left-radius: var(--border-radius); border-bottom-right-radius: var(--border-radius); display: flex; justify-content: flex-end; gap: 1rem; }
 
-        /* --- Mobile / Responsivo --- */
-        .menu-toggle { display: none; position: fixed; top: 1rem; left: 1rem; z-index: 1003; cursor: pointer; padding: 8px; background-color: var(--sidebar-color); border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--box-shadow);}
-        .menu-toggle svg { width: 20px; height: 20px; color: var(--text-color); display: block; }
-        @media (max-width: 1024px) {
-            body { position: relative; }
-            .sidebar { width: 280px; transform: translateX(-280px); box-shadow: 5px 0 15px rgba(0, 0, 0, 0.5); z-index: 1002; height: 100%; overflow-y: auto; }
-            .menu-toggle { display: flex; }
-            .main-content { margin-left: 0; width: 100%; padding: 1.5rem; padding-top: 5rem; }
-            body.sidebar-open .sidebar { transform: translateX(0); }
-            body.sidebar-open::after { content: ''; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.7); z-index: 1001; backdrop-filter: blur(2px);}
-        }
-        @media (max-width: 768px) {
-            .dashboard-grid { grid-template-columns: 1fr; }
-            .list-container table { border: none; min-width: 100%; display: block; }
-            .list-container thead { display: none; }
-            .list-container tr { display: block; margin-bottom: 1rem; border: 1px solid var(--border-color); border-radius: var(--border-radius); padding: 1rem; background: rgba(0,0,0,0.1); }
-            .list-container td { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0; border-bottom: none; text-align: right; }
-            .list-container td::before { content: attr(data-label); font-weight: 600; color: var(--light-text-color); text-align: left; margin-right: 1rem; flex-basis: 40%;}
-            .list-container td.actions { justify-content: flex-end; }
-            .list-container td.actions::before { display: none; }
-            .detail-info-grid { grid-template-columns: 1fr; }
-            .filter-container .form-grid { grid-template-columns: 1fr; }
-            .filter-container .form-actions { justify-content: flex-start; }
-        }
-        @media (max-width: 576px) {
-            .main-content { padding: 1rem; padding-top: 4.5rem; }
-            .content-header { padding: 1rem 1.5rem;}
-            .content-header h1 { font-size: 1.5rem; }
-            .content-header p { font-size: 0.9rem;}
-            .form-container, .list-container, .detail-container, .filter-container { padding: 1rem 1.5rem;}
-            .crud-section h3 { font-size: 1.1rem;}
-            .form-container h4, .detail-container h4 { font-size: 1rem;}
-            .list-container td, .list-container td::before { font-size: 0.8em; }
-            .address-display { flex-direction: column; gap: 0.75rem; align-items: flex-start;}
-            .address-display button { margin-top: 0.5rem;}
-            .item-list-table th, .item-list-table td { padding: 0.5rem 1rem;}
-            .modal-container { width: 95%; }
-            .modal-header, .modal-body, .modal-footer { padding: 1.25rem 1.5rem; }
-            .modal-footer { flex-direction: column-reverse; gap: 0.75rem; }
-            .modal-footer .btn { width: 100%; text-align: center; }
-        }
+          /* --- NOVO: Funil de Vendas Visual --- */
+          .funnel-report-wrapper { display: flex; gap: 2.5rem; margin-bottom: 2.5rem; }
+          .funnel-visual-container { display: flex; flex-direction: column; align-items: center; position: relative; padding-top: 50px; flex-basis: 50%; min-width: 350px; }
+          .funnel-stage-visual {
+              width: 90%; max-width: 600px; height: 60px; margin-top: -10px; position: relative;
+              display: flex; justify-content: center; align-items: center;
+              color: var(--text-color); font-weight: 600; font-size: 1rem;
+              padding: 0 1rem; text-align: center; cursor: default;
+              transition: transform 0.3s ease, box-shadow 0.3s ease;
+              border-left: 2px solid rgba(255, 255, 255, 0.1); border-right: 2px solid rgba(255, 255, 255, 0.1);
+              clip-path: polygon(0% 0%, 100% 0%, 90% 100%, 10% 100%);
+              background-color: var(--glass-background);
+          }
+          /* 5 Fatias */
+          .funnel-stage-visual:nth-child(1) { width: 95%; max-width: 700px; background-color: rgba(76, 175, 80, 0.8); z-index: 5;}
+          .funnel-stage-visual:nth-child(2) { width: 85%; max-width: 600px; background-color: rgba(23, 162, 184, 0.8); z-index: 4;}
+          .funnel-stage-visual:nth-child(3) { width: 75%; max-width: 500px; background-color: rgba(0, 150, 136, 0.8); z-index: 3;}
+          .funnel-stage-visual:nth-child(4) { width: 65%; max-width: 400px; background-color: rgba(255, 152, 0, 0.8); z-index: 2;}
+          .funnel-stage-visual:nth-child(5) { width: 55%; max-width: 300px; background-color: rgba(244, 67, 54, 0.8); z-index: 1;}
+
+          .funnel-stage-visual:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3); z-index: 6; }
+          .funnel-label-top {
+              position: absolute; top: -30px; font-size: 0.9em; font-weight: 500;
+              color: var(--light-text-color); text-transform: uppercase; white-space: nowrap;
+          }
+          .funnel-stage-visual:nth-child(1) .funnel-label-top { color: var(--status-aprovado); }
+          .funnel-stage-visual:nth-child(2) .funnel-label-top { color: var(--status-processando); }
+          .funnel-stage-visual:nth-child(3) .funnel-label-top { color: var(--status-pendente); }
+          .funnel-stage-visual:nth-child(5) .funnel-label-top { color: var(--status-cancelado); }
+          .funnel-value { font-size: 1.5rem; font-weight: 700; margin-right: 10px; }
+
+          /* Legenda do Funil */
+          .funnel-legend { flex-basis: 50%; background: var(--glass-background); padding: 1.5rem; border-radius: var(--border-radius); border: 1px solid var(--border-color); }
+          .funnel-legend h4 { color: var(--primary-color); font-size: 1.1rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem; }
+          .funnel-legend ul { list-style: none; padding-left: 0; }
+          .funnel-legend ul li { margin-bottom: 0.75rem; font-size: 0.9em; color: var(--light-text-color); display: flex; align-items: flex-start; }
+          .legend-dot { width: 10px; height: 10px; border-radius: 50%; margin-right: 10px; flex-shrink: 0; margin-top: 5px; }
+          .legend-dot.aprovado { background-color: rgba(76, 175, 80, 1); }
+          .legend-dot.transporte { background-color: rgba(23, 162, 184, 1); }
+          .legend-dot.pendente { background-color: rgba(0, 150, 136, 1); }
+          .legend-dot.faturamento { background-color: rgba(255, 152, 0, 1); }
+          .legend-dot.cancelado { background-color: rgba(244, 67, 54, 1); }
+
+
+          /* --- Mobile / Responsivo (Layout Base do produtos.php) --- */
+          .menu-toggle { display: none; position: fixed; top: 1rem; left: 1rem; z-index: 1003; cursor: pointer; padding: 8px; background-color: var(--sidebar-color); border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--box-shadow);}
+          .menu-toggle svg { width: 20px; height: 20px; color: var(--text-color); display: block; }
+
+          @media (max-width: 1024px) {
+              body { position: relative; }
+              .sidebar { width: 280px; transform: translateX(-280px); box-shadow: 5px 0 15px rgba(0, 0, 0, 0.5); z-index: 1002; height: 100%; overflow-y: auto; }
+              .menu-toggle { display: flex; }
+              .main-content { margin-left: 0; width: 100%; padding: 1.5rem; padding-top: 5rem; min-width: unset; }
+              body.sidebar-open .sidebar { transform: translateX(0); }
+              body.sidebar-open::after { content: ''; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.7); z-index: 1001; backdrop-filter: blur(2px);}
+
+              /* Responsividade do Funil */
+              .funnel-report-wrapper { flex-direction: column; gap: 1rem; }
+              .funnel-visual-container { flex-basis: 100%; min-width: unset; padding-top: 0; }
+              .funnel-legend { flex-basis: 100%; }
+              /* Transforma fatias em blocos retangulares */
+              .funnel-stage-visual {
+                  clip-path: none;
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  margin-top: 10px;
+                  height: auto; /* Altura automática */
+                  min-height: 50px;
+                  border-radius: var(--border-radius);
+                  border: 1px solid var(--border-color);
+                  justify-content: space-between;
+                  padding: 0.75rem 1rem;
+              }
+              .funnel-stage-visual:first-child { margin-top: 0; }
+              .funnel-label-top { display: none; }
+              /* Exibe a etiqueta antes do valor */
+              .funnel-stage-visual::before {
+                  content: attr(data-label);
+                  font-size: 0.85em;
+                  font-weight: 500;
+                  color: var(--text-color);
+                  text-transform: uppercase;
+              }
+              .funnel-stage-visual .funnel-value { font-size: 1.2rem; margin-right: 0; }
+              .funnel-stage-visual > div { display: flex; align-items: center; } /* Agrupa valor e "Pedidos" */
+              .funnel-stage-visual > div > span:last-child { margin-left: 5px; font-size: 0.8em; }
+          }
+
+          @media (max-width: 768px) {
+              /* Responsividade da Lista */
+              .list-container table { border: none; min-width: 100%; display: block; }
+              .list-container thead { display: none; }
+              .list-container tr { display: block; margin-bottom: 1rem; border: 1px solid var(--border-color); border-radius: var(--border-radius); padding: 1rem; background: rgba(0,0,0,0.1); }
+              .list-container td { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0; border-bottom: none; text-align: right; }
+              .list-container td::before { content: attr(data-label); font-weight: 600; color: var(--light-text-color); text-align: left; margin-right: 1rem; flex-basis: 40%;}
+              .list-container td.actions { justify-content: flex-end; }
+              .list-container td.actions::before { display: none; }
+
+              /* Responsividade dos Detalhes */
+              .detail-info-grid { grid-template-columns: 1fr; }
+              .filter-container .form-grid { grid-template-columns: 1fr; }
+              .filter-container .form-actions { justify-content: flex-start; }
+              .rastreio-info-grid { grid-template-columns: 1fr; }
+          }
+
+          @media (max-width: 576px) {
+              .main-content { padding: 1rem; padding-top: 4.5rem; }
+              .content-header { padding: 1rem 1.5rem;}
+              .content-header h1 { font-size: 1.5rem; }
+              .content-header p { font-size: 0.9rem;}
+              .form-container, .list-container, .detail-container, .filter-container { padding: 1rem 1.5rem;}
+              .crud-section h3 { font-size: 1.1rem;}
+              .form-container h4, .detail-container h4 { font-size: 1rem;}
+              .list-container td, .list-container td::before { font-size: 0.8em; }
+
+              /* Responsividade Detalhes */
+              .address-display { flex-direction: column; gap: 0.75rem; align-items: flex-start;}
+              .address-display button { margin-top: 0.5rem;}
+              .item-list-table th, .item-list-table td { padding: 0.5rem 1rem;}
+
+              /* Responsividade Modal */
+              .modal-container { width: 95%; }
+              .modal-header, .modal-body, .modal-footer { padding: 1.25rem 1.5rem; }
+              .modal-footer { flex-direction: column-reverse; gap: 0.75rem; }
+              .modal-footer .btn { width: 100%; text-align: center; }
+          }
     </style>
 </head>
 <body>
@@ -440,6 +670,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
             </div>
         </div>
     </div>
+
     <div class="menu-toggle" id="menu-toggle"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" /></svg></div>
     <div id="particles-js"></div>
 
@@ -465,8 +696,8 @@ $current_page = basename($_SERVER['PHP_SELF']);
                         <div class="detail-block">
                             <h5>Cliente</h5>
                             <p><strong>Nome:</strong> <a href="usuarios.php?view_user=<?php echo $edit_pedido['usuario_id']; ?>" title="Ver perfil do usuário"><?php echo htmlspecialchars($edit_pedido['nome_usuario'] ?? 'N/A'); ?></a><br>
-                               <strong>Email:</strong> <?php echo htmlspecialchars($edit_pedido['email_usuario'] ?? 'N/A'); ?><br>
-                               <strong>Data:</strong> <?php echo date('d/m/Y H:i', strtotime($edit_pedido['criado_em'])); ?>
+                                <strong>Email:</strong> <?php echo htmlspecialchars($edit_pedido['email_usuario'] ?? 'N/A'); ?><br>
+                                <strong>Data:</strong> <?php echo date('d/m/Y H:i', strtotime($edit_pedido['criado_em'])); ?>
                             </p>
                         </div>
                     </div>
@@ -480,12 +711,12 @@ $current_page = basename($_SERVER['PHP_SELF']);
                         </div>
                     </div>
                     <div class="info-card">
-                         <div class="detail-block">
-                            <h5>Pagamento / Status</h5>
-                            <p><strong>Método:</strong> <?php echo htmlspecialchars($edit_pedido['pag_nome'] ?? 'N/A'); ?><br>
-                               <strong>Status Atual:</strong> <span class="<?php echo get_status_class($edit_pedido['status']); ?>"><?php echo htmlspecialchars($edit_pedido['status'] ?? 'N/A'); ?></span>
-                            </p>
-                         </div>
+                           <div class="detail-block">
+                                <h5>Pagamento / Status</h5>
+                                <p><strong>Método:</strong> <?php echo htmlspecialchars($edit_pedido['pag_nome'] ?? 'N/A'); ?><br>
+                                   <strong>Status Atual:</strong> <span class="<?php echo get_status_class($edit_pedido['status']); ?>"><?php echo htmlspecialchars($edit_pedido['status'] ?? 'N/A'); ?></span>
+                                </p>
+                           </div>
                     </div>
                 </div>
 
@@ -502,7 +733,6 @@ $current_page = basename($_SERVER['PHP_SELF']);
                     </div>
                     <div id="endereco-edit-form">
                         <?php
-                            // Solução: Se estamos editando, buscamos o endereço original (da tabela enderecos) para preencher o form
                             $endereco_original_para_edicao = null;
                             if ($edit_pedido['endereco_id']) {
                                 $stmt_addr_orig = $pdo->prepare("SELECT * FROM enderecos WHERE id = ?");
@@ -534,6 +764,75 @@ $current_page = basename($_SERVER['PHP_SELF']);
                     </div>
                 </div>
 
+                <h4>Rastreio e Envio</h4>
+                <div class="form-container" id="rastreio-form">
+
+                    <?php if ($edit_pedido['status'] === 'PENDENTE' || $edit_pedido['status'] === 'AGUARDANDO PAGAMENTO'): ?>
+                        <div class="message warning" style="margin-bottom: 0;">O envio só pode ser cadastrado após o status ser alterado para **APROVADO** ou **PROCESSANDO**.</div>
+                    <?php else: ?>
+
+                        <?php
+                            $is_sent = in_array(strtoupper($edit_pedido['status'] ?? ''), ['EM TRANSPORTE', 'ENTREGUE']);
+                            $rastreio_exists = !empty($edit_pedido['codigo_rastreio']);
+                        ?>
+
+                        <?php if ($rastreio_exists): ?>
+                            <div class="rastreio-info" style="margin-bottom: 1.5rem;">
+                                <p><strong>Cadastrado:</strong> <?php echo date('d/m/Y', strtotime($edit_pedido['data_envio'])); ?></p>
+                                <p><strong>Transportadora:</strong> <?php echo htmlspecialchars($edit_pedido['transportadora_nome']); ?></p>
+                                <p><strong>Código:</strong> <?php echo htmlspecialchars($edit_pedido['codigo_rastreio']); ?></p>
+                                <?php if (!empty($edit_pedido['link_rastreio'])): ?>
+                                    <p><strong>Link:</strong> <a href="<?php echo htmlspecialchars($edit_pedido['link_rastreio']); ?>" target="_blank"><?php echo htmlspecialchars($edit_pedido['link_rastreio']); ?></a></p>
+                                <?php endif; ?>
+                                <div class="message info" style="margin-top: 1rem;">O status do pedido está como <strong><?php echo htmlspecialchars($edit_pedido['status']); ?></strong>. Se os dados de rastreio estiverem corretos, não é necessário atualizar.</div>
+                            </div>
+                        <?php endif; ?>
+
+                        <form action="pedidos.php?view_pedido=<?php echo $edit_pedido['id']; ?>#rastreio-form" method="POST">
+                            <input type="hidden" name="salvar_rastreio" value="1">
+                            <input type="hidden" name="pedido_id" value="<?php echo $edit_pedido['id']; ?>">
+
+                            <div class="rastreio-info-grid">
+                                <div class="form-group">
+                                    <label for="transportadora_nome">Transportadora (Ex: Correios, Jadlog)</label>
+                                    <input type="text" id="transportadora_nome" name="transportadora_nome"
+                                            value="<?php echo htmlspecialchars($edit_pedido['transportadora_nome'] ?? ''); ?>"
+                                            required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="codigo_rastreio">Código de Rastreio</label>
+                                    <input type="text" id="codigo_rastreio" name="codigo_rastreio"
+                                            value="<?php echo htmlspecialchars($edit_pedido['codigo_rastreio'] ?? ''); ?>"
+                                            required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="link_rastreio">Link Rastreio (Opcional)</label>
+                                    <input type="url" id="link_rastreio" name="link_rastreio"
+                                            value="<?php echo htmlspecialchars($edit_pedido['link_rastreio'] ?? ''); ?>"
+                                            placeholder="https://rastreio.com/codigo">
+                                </div>
+                                <div class="form-group">
+                                    <label for="data_envio">Data de Envio</label>
+                                    <input type="date" id="data_envio" name="data_envio"
+                                            value="<?php
+                                                         if (!empty($edit_pedido['data_envio'])) {
+                                                             echo date('Y-m-d', strtotime($edit_pedido['data_envio']));
+                                                         } else {
+                                                             echo date('Y-m-d'); // Data atual por padrão
+                                                         }
+                                                       ?>"
+                                            required>
+                                </div>
+                            </div>
+                            <div class="form-actions" style="justify-content: flex-start;">
+                                <button type="submit" class="btn update">
+                                    <?php echo $rastreio_exists ? 'Atualizar Rastreio' : 'Salvar e Mover para EM TRANSPORTE'; ?>
+                                </button>
+                            </div>
+                        </form>
+                    <?php endif; ?>
+
+                </div>
                 <h4>Itens Comprados</h4>
                 <div class="info-card" style="padding: 0; margin-bottom: 1.5rem; overflow: hidden;">
                     <div style="overflow-x: auto;">
@@ -592,47 +891,97 @@ $current_page = basename($_SERVER['PHP_SELF']);
         </div>
 
         <?php else: ?>
-        <div class="dashboard-grid">
-            <div class="stat-card highlight">
-                <div class="stat-card-header">
-                    <h4>Pendentes/Aguardando</h4>
-                    <span class="icon">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
-                    </span>
-                </div>
-                <div class="value"><?php echo $stats['pendentes']; ?></div>
-            </div>
-            <div class="stat-card info">
-                <div class="stat-card-header">
-                    <h4>Aprovados Hoje</h4>
-                    <span class="icon">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5" /></svg>
-                    </span>
-                </div>
-                <div class="value"><?php echo $stats['aprovados_hoje']; ?></div>
-            </div>
-            <div class="stat-card success">
-                <div class="stat-card-header">
-                    <h4>Faturamento (Mês)</h4>
-                    <span class="icon">
-                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
-                    </span>
-                </div>
-                <div class="value"><?php echo formatCurrency($stats['faturamento_mes']); ?></div>
-            </div>
-        </div>
 
+        <div class="funnel-report-wrapper">
+
+            <div class="funnel-visual-container">
+                <div class="funnel-stage-visual" data-label="Aprovados/Entregues HOJE">
+                    <span class="funnel-label-top">Aprovados/Entregues HOJE</span>
+                    <div>
+                        <span class="funnel-value"><?php echo htmlspecialchars($stats['aprovados_hoje'] ?? 0); ?></span>
+                        <span style="font-size: 0.85em;">Pedidos</span>
+                    </div>
+                </div>
+
+                <div class="funnel-stage-visual" data-label="Em Transporte">
+                    <span class="funnel-label-top">Em Transporte</span>
+                    <div>
+                        <span class="funnel-value"><?php echo htmlspecialchars($stats['em_transporte'] ?? 0); ?></span>
+                        <span style="font-size: 0.85em;">Pedidos</span>
+                    </div>
+                </div>
+
+                <div class="funnel-stage-visual" data-label="Pendentes/Aguardando">
+                    <span class="funnel-label-top">Pendentes / Aguardando</span>
+                    <div>
+                        <span class="funnel-value"><?php echo htmlspecialchars($stats['pendentes'] ?? 0); ?></span>
+                        <span style="font-size: 0.85em;">Pedidos</span>
+                    </div>
+                </div>
+
+                <div class="funnel-stage-visual" data-label="Faturamento (Mês)">
+                    <span class="funnel-label-top">Faturamento (Mês)</span>
+                    <div>
+                        <span class="funnel-value"><?php echo formatCurrency($stats['faturamento_mes'] ?? 0.00); ?></span>
+                        <span style="font-size: 0.85em;">Total</span>
+                    </div>
+                </div>
+
+                <div class="funnel-stage-visual" data-label="Cancelados">
+                    <span class="funnel-label-top">Cancelados</span>
+                    <div>
+                        <span class="funnel-value"><?php echo htmlspecialchars($stats['cancelados'] ?? 0); ?></span>
+                        <span style="font-size: 0.85em;">Pedidos</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="funnel-legend">
+                <h4>Legenda do Funil de Pedidos</h4>
+                <ul>
+                    <li>
+                        <span class="legend-dot aprovado"></span>
+                        <strong>Aprovados/Entregues HOJE:</strong> Pedidos com status 'APROVADO' ou 'ENTREGUE' criados na data atual.
+                    </li>
+                    <li>
+                        <span class="legend-dot transporte"></span>
+                        <strong>Em Transporte:</strong> Pedidos que foram enviados e aguardam a entrega ao cliente.
+                    </li>
+                    <li>
+                        <span class="legend-dot pendente"></span>
+                        <strong>Pendentes / Aguardando:</strong> Pedidos que estão no início do processo e precisam de aprovação de pagamento.
+                    </li>
+                    <li>
+                        <span class="legend-dot faturamento"></span>
+                        <strong>Faturamento (Mês):</strong> Soma do valor total de pedidos pagos (Aprovado, Processando, Em Transporte, Entregue) no mês corrente.
+                    </li>
+                    <li>
+                        <span class="legend-dot cancelado"></span>
+                        <strong>Cancelados:</strong> Número total de pedidos cancelados.
+                    </li>
+                </ul>
+            </div>
+
+        </div>
         <div class="filter-container">
             <h3>Filtros de Pedidos</h3>
             <form action="pedidos.php#section-pedidos" method="GET">
-                <div class="form-grid" style="grid-template-columns: 1fr 1fr 1fr auto;">
+                <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: flex-end;">
                     <div class="form-group">
-                         <label for="filter_id">ID do Pedido:</label>
-                         <input type="text" id="filter_id" name="filter_id" value="<?php echo htmlspecialchars($filter_id ?? ''); ?>" placeholder="#123">
+                           <label for="filter_id">ID do Pedido:</label>
+                           <input type="text" id="filter_id" name="filter_id" value="<?php echo htmlspecialchars($filter_id ?? ''); ?>" placeholder="#123">
                     </div>
                     <div class="form-group">
                         <label for="filter_client">Cliente/Email:</label>
                         <input type="text" id="filter_client" name="filter_client" value="<?php echo htmlspecialchars($filter_client ?? ''); ?>" placeholder="Nome ou email">
+                    </div>
+                    <div class="form-group">
+                        <label for="filter_produto">Produto (Nome):</label>
+                        <input type="text" id="filter_produto" name="filter_produto" value="<?php echo htmlspecialchars($filter_produto ?? ''); ?>" placeholder="Nome do produto">
+                    </div>
+                    <div class="form-group">
+                        <label for="filter_marca">Marca:</label>
+                        <input type="text" id="filter_marca" name="filter_marca" value="<?php echo htmlspecialchars($filter_marca ?? ''); ?>" placeholder="Nome da marca">
                     </div>
                     <div class="form-group">
                         <label for="filter_status">Status:</label>
@@ -643,7 +992,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    <div class="form-actions">
+                    <div class="form-actions" style="margin-top: 0;">
                         <button type="submit" class="btn update">Filtrar</button>
                         <a href="pedidos.php" class="btn cancel" style="padding: 0.65rem 1rem; line-height: 1.5;">Limpar</a>
                     </div>
@@ -652,10 +1001,10 @@ $current_page = basename($_SERVER['PHP_SELF']);
         </div>
 
         <div class="crud-section" id="section-pedidos">
-            <h3>Lista de Pedidos (<?php echo count($all_pedidos); ?>)</h3>
+            <h3>Lista de Pedidos (Total Encontrado: <?php echo $total_records; ?>)</h3>
             <div class="list-container">
                 <?php if (empty($all_pedidos)): ?>
-                    <p style="text-align: center; color: var(--light-text-color); padding: 1.5rem 0;">Nenhum pedido encontrado<?php echo (!empty($filter_id) || !empty($filter_client) || !empty($filter_status)) ? ' para os filtros aplicados' : ''; ?>.</p>
+                    <p style="text-align: center; color: var(--light-text-color); padding: 1.5rem 0;">Nenhum pedido encontrado<?php echo (!empty($filter_id) || !empty($filter_client) || !empty($filter_status) || !empty($filter_produto) || !empty($filter_marca)) ? ' para os filtros aplicados' : ''; ?>.</p>
                 <?php else: ?>
                     <table>
                         <thead>
@@ -677,25 +1026,51 @@ $current_page = basename($_SERVER['PHP_SELF']);
                                 <td data-label="Total"><?php echo formatCurrency($pedido['valor_total']); ?></td>
                                 <td data-label="Status"><span class="<?php echo get_status_class($pedido['status']); ?>"><?php echo htmlspecialchars($pedido['status']); ?></span></td>
                                 <td class="actions">
-                                    <a href="pedidos.php?view_pedido=<?php echo $pedido['id']; ?>#edit-form" class="action-icon" title="Ver/Editar Detalhes">
-                                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" /></svg>
-                                    </a>
+                                    <a href="pedidos.php?view_pedido=<?php echo $pedido['id']; ?>#edit-form" class="btn update" style="padding: 0.4rem 0.8rem; font-size: 0.8em; margin-left: 0;">Ver Detalhes</a>
+
                                     <?php if ($pedido['status'] !== 'CANCELADO' && $pedido['status'] !== 'ENTREGUE'): ?>
-                                    <button class="action-icon delete" title="Cancelar Pedido"
+                                    <button class="action-icon danger" title="Cancelar Pedido"
                                             onclick="openModal(
                                                 'Cancelar Pedido',
                                                 'Tem certeza que deseja cancelar o Pedido #<?php echo $pedido['id']; ?>?<br><br>Esta ação não pode ser desfeita.',
                                                 'pedidos.php?cancel_pedido=<?php echo $pedido['id']; ?>'
                                             )">
-                                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-                                    </button>
+                                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
+                                           </button>
                                     <?php endif; ?>
                                 </td>
                             </tr>
                             <?php endforeach; ?>
                         </tbody>
                     </table>
-                <?php endif; ?>
+
+                    <?php if ($total_pages > 1): ?>
+                    <div class="pagination" style="display: flex; justify-content: center; align-items: center; gap: 0.5rem; margin-top: 1.5rem;">
+                        <?php
+                            // Cria a URL base mantendo todos os filtros ativos
+                            $base_url = "pedidos.php?" . http_build_query(array_filter([
+                                'filter_id' => $filter_id, 'filter_client' => $filter_client,
+                                'filter_status' => $filter_status, 'filter_produto' => $filter_produto,
+                                'filter_marca' => $filter_marca
+                            ]));
+                        ?>
+
+                        <?php if ($current_page > 1): ?>
+                            <a href="<?php echo $base_url . "&page=" . ($current_page - 1); ?>#section-pedidos" class="btn cancel" style="padding: 0.5rem 1rem;">&laquo; Anterior</a>
+                        <?php else: ?>
+                             <span class="btn cancel" style="padding: 0.5rem 1rem; opacity: 0.5; cursor: not-allowed;">&laquo; Anterior</span>
+                        <?php endif; ?>
+
+                        <span style="color: var(--light-text-color); font-size: 0.9em;">Página <?php echo $current_page; ?> de <?php echo $total_pages; ?></span>
+
+                        <?php if ($current_page < $total_pages): ?>
+                            <a href="<?php echo $base_url . "&page=" . ($current_page + 1); ?>#section-pedidos" class="btn update" style="padding: 0.5rem 1rem;">Próxima &raquo;</a>
+                        <?php else: ?>
+                            <span class="btn update" style="padding: 0.5rem 1rem; opacity: 0.5; cursor: not-allowed;">Próxima &raquo;</span>
+                        <?php endif; ?>
+                    </div>
+                    <?php endif; ?>
+                    <?php endif; ?>
             </div>
         </div>
         <?php endif; ?>
@@ -725,62 +1100,14 @@ $current_page = basename($_SERVER['PHP_SELF']);
 
         // --- JavaScript Geral (DOMContentLoaded) ---
         document.addEventListener('DOMContentLoaded', () => {
-             // --- Lógica de Menu e Perfil (do admin_sidebar.php) ---
-            const menuToggle = document.getElementById('menu-toggle');
-            const sidebar = document.getElementById('admin-sidebar');
-            const userProfile = document.getElementById('user-profile');
-            const profileDropdown = document.getElementById('profile-dropdown');
-
-            if (menuToggle && sidebar) {
-                menuToggle.addEventListener('click', () => {
-                    document.body.classList.toggle('sidebar-open');
-                });
-            }
-            if (sidebar) {
-                 document.body.addEventListener('click', (e) => {
-                    if (document.body.classList.contains('sidebar-open') && !sidebar.contains(e.target) && !menuToggle.contains(e.target)) {
-                        document.body.classList.remove('sidebar-open');
-                    }
-                 });
-            }
-            if (userProfile && profileDropdown) {
-                userProfile.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    profileDropdown.classList.toggle('show');
-                });
-                document.addEventListener('click', (e) => {
-                    if (profileDropdown.classList.contains('show') && !userProfile.contains(e.target)) {
-                        profileDropdown.classList.remove('show');
-                    }
-                });
-            }
-            document.querySelectorAll('.sidebar-nav .has-children > a').forEach(menuLink => {
-                menuLink.addEventListener('click', function(e) {
-                    if (document.body.classList.contains('sidebar-open') || window.innerWidth > 1024) {
-                        e.preventDefault();
-                        const parentLi = this.parentElement;
-                        parentLi.classList.toggle('open');
-                        const submenu = parentLi.querySelector('.sidebar-submenu');
-                        if (submenu) {
-                            if (submenu.style.maxHeight) {
-                                submenu.style.maxHeight = null;
-                            } else {
-                                submenu.style.maxHeight = submenu.scrollHeight + "px";
-                            }
-                        }
-                    }
-                });
-            });
-
-
-             // --- Ancoragem suave ---
+            // --- Ancoragem suave ---
              const urlParams = new URLSearchParams(window.location.search);
              const viewPedidoId = urlParams.get('view_pedido');
              let targetHash = window.location.hash;
 
              if (viewPedidoId && !targetHash) {
                  targetHash = '#edit-form'; // Ancora no formulário de edição
-             } else if ((urlParams.has('saved') || urlParams.has('status_changed')) && !targetHash) {
+             } else if (urlParams.has('view_pedido') && !targetHash) { // Após salvar rastreio ou status
                  targetHash = '#edit-form';
              } else if (!viewPedidoId && !targetHash) { // Só ancora na lista se NÃO estiver editando
                  targetHash = '#section-pedidos'; // Padrão é a lista
@@ -791,12 +1118,14 @@ $current_page = basename($_SERVER['PHP_SELF']);
                  if (targetElement) {
                      setTimeout(() => {
                          const headerElement = targetElement.querySelector('h3') || targetElement;
-                         headerElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                         if(headerElement) {
+                             headerElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                         }
                      }, 150);
                  }
              }
 
-             // --- Lógica do Modal de Confirmação ---
+            // --- Lógica do Modal de Confirmação ---
             const modalOverlay = document.getElementById('confirmation-modal');
             const modalTitle = document.getElementById('modal-title');
             const modalText = document.getElementById('modal-text');
@@ -828,14 +1157,14 @@ $current_page = basename($_SERVER['PHP_SELF']);
                 });
             }
 
-             // --- Reabre form de endereço se houver erro nele ---
-             const messageDivError = document.querySelector('.message.error');
-             if (messageDivError && document.getElementById('endereco-edit-form')) {
-                 const formWrapper = document.getElementById('endereco-edit-form');
-                 if (formWrapper && messageDivError.textContent.toLowerCase().includes('endere')) {
-                     if (!formWrapper.classList.contains('open')) { toggleEditAddress(); }
-                 }
-             }
+            // --- Reabre form de endereço se houver erro nele ---
+            const messageDivError = document.querySelector('.message.error');
+            if (messageDivError && document.getElementById('endereco-edit-form')) {
+                const formWrapper = document.getElementById('endereco-edit-form');
+                if (formWrapper && messageDivError.textContent.toLowerCase().includes('endere')) {
+                    if (!formWrapper.classList.contains('open')) { toggleEditAddress(); }
+                }
+            }
 
         });
     </script>

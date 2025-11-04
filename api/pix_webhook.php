@@ -2,9 +2,15 @@
 // api/pix_webhook.php
 declare(strict_types=1);
 
-// 1. Conectar ao banco de dados
-// Caminho corrigido para estar dentro da pasta /api
+// 1. Conectar ao banco de dados e funções
 require_once '../config/db.php';
+require_once '../funcoes.php'; // ⭐ NOVO: Inclui as funções de e-mail
+
+// Carrega as constantes (NOME_DA_LOJA, Mailgun keys, etc.)
+// É importante carregar isso *antes* de qualquer lógica de e-mail
+if (isset($pdo)) {
+    carregarConfigApi($pdo);
+}
 
 // Função para log, essencial para depurar webhooks
 function log_webhook($message) {
@@ -46,14 +52,26 @@ if ($status === 'PAID') {
             // Se encontrou um pedido pendente com este ID, continue.
 
             // 6. Atualizar o status do pedido para APROVADO
-            // (Você pode mudar 'APROVADO' para 'PAGO' se preferir)
             $stmtUpdate = $pdo->prepare("UPDATE pedidos SET status = 'APROVADO' WHERE id = ?");
             $stmtUpdate->execute([$pedidoId]);
             log_webhook("Status do pedido ID {$pedidoId} atualizado para APROVADO.");
 
-            // 7. LÓGICA DE E-COMMERCE (se necessário)
-            // (O estoque já foi debitado em create_payment.php)
-            // (Aqui você poderia disparar um e-mail de confirmação para o cliente, etc.)
+            // 7. ⭐ NOVO: LÓGICA DE E-MAIL (SEGURA)
+            // Colocamos o envio de e-mail dentro de seu próprio try...catch
+            // para garantir que uma falha no e-mail NÃO reverta a transação do pagamento.
+            try {
+                $email_enviado = enviarEmailPagamentoAprovado($pdo, $pedidoId);
+
+                if ($email_enviado) {
+                    log_webhook("E-mail de confirmação (Pedido #{$pedidoId}) enviado com sucesso.");
+                } else {
+                    // Não é um erro fatal, apenas um erro de log. O pagamento está salvo.
+                    log_webhook("ERRO: O e-mail de confirmação para o pedido {$pedidoId} FALHOU, mas o pedido foi salvo.");
+                }
+            } catch (Exception $email_exception) {
+                // Pega exceções da função de e-mail, mas não para o script
+                log_webhook("EXCEÇÃO CRÍTICA AO TENTAR ENVIAR E-MAIL (Pedido #{$pedidoId}): " . $email_exception->getMessage());
+            }
 
             // 8. Se tudo deu certo, confirma as alterações no banco
             $pdo->commit();
@@ -66,7 +84,7 @@ if ($status === 'PAID') {
             $pdo->commit();
         }
     } catch (Exception $e) {
-        // 9. Se algo der errado, desfaz todas as alterações
+        // 9. Se algo der errado (no DB), desfaz todas as alterações
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }

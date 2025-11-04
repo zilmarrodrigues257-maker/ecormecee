@@ -60,11 +60,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['salvar_dados'])) {
     if (empty($errors)) {
         try {
             $sql = "UPDATE usuarios SET
-                        email = :email,
-                        telefone_fixo = :tel_fixo,
-                        telefone_celular = :tel_celular,
-                        receber_promocoes = :receber_promocoes
-                    WHERE id = :id";
+                         email = :email,
+                         telefone_fixo = :tel_fixo,
+                         telefone_celular = :tel_celular,
+                         receber_promocoes = :receber_promocoes
+                     WHERE id = :id";
 
             $stmt_update = $pdo->prepare($sql);
             $stmt_update->execute([
@@ -125,6 +125,25 @@ function formatCPF($cpf) {
     return substr($cpf, 0, 3) . '.' . substr($cpf, 3, 3) . '.' . substr($cpf, 6, 3) . '-' . substr($cpf, 9, 2);
 }
 
+// --- NOVO PASSO: BUSCAR CONFIGURAÇÃO DE CORES DO SITE ---
+$cor_acento_hover = '#8cc600'; // Valor padrão de fallback
+
+try {
+    // Busca no DB o valor para a chave 'cor_acento_hover'
+    $stmt_config = $pdo->prepare("SELECT valor FROM config_site WHERE chave = :chave");
+    $stmt_config->execute(['chave' => 'cor_acento_hover']);
+    $cor_db = $stmt_config->fetchColumn();
+
+    // Se a cor for encontrada e não for vazia, usamos o valor do DB
+    if ($cor_db) {
+        $cor_acento_hover = htmlspecialchars($cor_db);
+    }
+
+} catch (PDOException $e) {
+    error_log("Erro ao buscar cor do hover no DB em meus-dados.php: " . $e->getMessage());
+    // Mantém o valor padrão em caso de erro no DB
+}
+
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
@@ -139,8 +158,23 @@ function formatCPF($cpf) {
     <style>
         /* ==========================================================
            CSS ESPECÍFICO DESTA PÁGINA (Layout Perfil + Formulário Meus Dados)
-           (Todo o CSS global de header, footer, modais foi REMOVIDO)
            ========================================================== */
+
+        /* Adicionando Variáveis CSS */
+        :root {
+            /* Cor de destaque e outras variáveis globais (necessário para o CSS funcionar) */
+            --green-accent: #a4d32a;
+            --text-color-dark: #333;
+            --text-color-medium: #666;
+            --text-color-light: #999;
+            --border-color-light: #eee;
+            --border-color-medium: #ccc;
+            --error-color: #ff4444;
+            --success-color: #5cb85c;
+
+            /* NOVO: Variável da cor de hover vinda do DB */
+            --cor-acento-hover: <?php echo $cor_acento_hover; ?>;
+        }
 
         /* --- Layout da Página de Perfil --- */
         .profile-title {
@@ -258,9 +292,10 @@ function formatCPF($cpf) {
              background-color: var(--green-accent);
              color: #fff;
         }
+         /* USANDO VARIÁVEL DO DB */
          .btn-salvar:hover {
-            background-color: #8cc600;
-            border-color: #8cc600;
+            background-color: var(--cor-acento-hover);
+            border-color: var(--cor-acento-hover);
          }
 
         /* --- Responsividade da Página de Perfil/Meus Dados --- */
@@ -316,9 +351,14 @@ function formatCPF($cpf) {
                                 <span>Meus endereços</span>
                             </a>
                         </li>
-                         <li>
+                          <li>
                             <a href="lista-desejos.php"> <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" /></svg>
                                 <span>Lista de desejos</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="suporte.php"> <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"><path stroke-linecap="round" stroke-linejoin="round" d="M8.625 9.75a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H8.25m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H12m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0h-.375m-13.5 3.01c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.184-4.183a1.14 1.14 0 0 1 .778-.332 48.294 48.294 0 0 0 5.83-.498c1.585-.233 2.708-1.626 2.708-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z" /></svg>
+                                <span>Suporte</span>
                             </a>
                         </li>
                         <li>
@@ -326,7 +366,7 @@ function formatCPF($cpf) {
                                 <span>Alterar senha</span>
                             </a>
                         </li>
-                         <li>
+                          <li>
                             <a href="logout.php">
                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
                                 <span>Sair</span>
@@ -410,27 +450,27 @@ function formatCPF($cpf) {
     <?php include 'templates/footer.php'; ?>
 
     <div class="modal-overlay" id="login-modal">
-         <div class="modal-content">
-              <div class="modal-header">
-                   <h3 class="modal-title">Identifique-se</h3>
-                   <button class="modal-close" id="close-login-modal">&times;</button>
-              </div>
-              <div class="modal-body">
-                   <form action="login.php" method="POST">
-                        <div class="form-group">
-                             <label for="modal_login_email_header_perfil_dados">E-mail ou CPF/CNPJ:</label>
-                             <input type="text" id="modal_login_email_header_perfil_dados" name="modal_login_email" placeholder="Digite seu e-mail ou CPF/CNPJ" required>
-                        </div>
-                        <div class="form-group">
-                             <label for="modal_login_senha_header_perfil_dados">Senha:</label>
-                             <input type="password" id="modal_login_senha_header_perfil_dados" name="modal_login_senha" placeholder="Digite sua senha" required>
-                        </div>
-                        <div class="modal-footer">
-                             <button type="submit" class="btn btn-primary">Continuar</button>
-                        </div>
-                   </form>
-              </div>
-         </div>
+           <div class="modal-content">
+                 <div class="modal-header">
+                       <h3 class="modal-title">Identifique-se</h3>
+                       <button class="modal-close" id="close-login-modal">&times;</button>
+                 </div>
+                 <div class="modal-body">
+                       <form action="login.php" method="POST">
+                             <div class="form-group">
+                                   <label for="modal_login_email_header_perfil_dados">E-mail ou CPF/CNPJ:</label>
+                                   <input type="text" id="modal_login_email_header_perfil_dados" name="modal_login_email" placeholder="Digite seu e-mail ou CPF/CNPJ" required>
+                             </div>
+                             <div class="form-group">
+                                   <label for="modal_login_senha_header_perfil_dados">Senha:</label>
+                                   <input type="password" id="modal_login_senha_header_perfil_dados" name="modal_login_senha" placeholder="Digite sua senha" required>
+                             </div>
+                             <div class="modal-footer">
+                                   <button type="submit" class="btn btn-primary">Continuar</button>
+                             </div>
+                       </form>
+                 </div>
+          </div>
     </div>
 
     <div class="cart-overlay" id="cart-overlay"></div>
@@ -445,7 +485,7 @@ function formatCPF($cpf) {
             </button>
         </div>
         <div class="cart-body" id="cart-body-content">
-             <div class="cart-empty">
+              <div class="cart-empty">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993 1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
                 <p>Sua sacola está vazia</p>
             </div>
@@ -513,7 +553,7 @@ function formatCPF($cpf) {
             },
             options = {
               onKeyPress: function(val, e, field, options) {
-                  field.mask(maskBehavior.apply({}, arguments), options);
+                 field.mask(maskBehavior.apply({}, arguments), options);
                 }
             };
             $('#telefone_celular').mask(maskBehavior, options);
@@ -527,7 +567,7 @@ function formatCPF($cpf) {
                    infoModal.classList.add('modal-open');
                 }
              <?php endif; ?>
-         });
+          });
     </script>
 
 </body>

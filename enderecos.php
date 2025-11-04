@@ -112,6 +112,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['salvar_endereco'])) {
                 ':cid' => $cidade,
                 ':est' => $estado,
                 ':dest' => $destinatario,
+                // No PostgreSQL (que você parece estar usando pelo erro 23503), TRUE/FALSE são literais
                 ':is_princ' => $is_principal ? 'TRUE' : 'FALSE'
             ];
 
@@ -181,8 +182,27 @@ try {
 } catch (PDOException $e) {
      $errors['db'] = "Erro ao buscar endereços: " . $e->getMessage();
      if(empty($page_alert_message)) {
-        $page_alert_message = $errors['db'];
+       $page_alert_message = $errors['db'];
      }
+}
+
+// --- NOVO PASSO: BUSCAR CONFIGURAÇÃO DE CORES DO SITE ---
+$cor_acento_hover = '#8cc600'; // Valor padrão de fallback (o que estava no CSS original)
+
+try {
+    // Busca no DB o valor para a chave 'cor_acento_hover'
+    $stmt_config = $pdo->prepare("SELECT valor FROM config_site WHERE chave = :chave");
+    $stmt_config->execute(['chave' => 'cor_acento_hover']);
+    $cor_db = $stmt_config->fetchColumn();
+
+    // Se a cor for encontrada e não for vazia, usamos o valor do DB
+    if ($cor_db) {
+        $cor_acento_hover = htmlspecialchars($cor_db);
+    }
+
+} catch (PDOException $e) {
+    error_log("Erro ao buscar cor do hover no DB em enderecos.php: " . $e->getMessage());
+    // Mantém o valor padrão em caso de erro no DB
 }
 
 ?>
@@ -199,8 +219,24 @@ try {
     <style>
         /* ==========================================================
            CSS ESPECÍFICO DESTA PÁGINA (Layout Perfil + Formulário Endereços)
-           (Todo o CSS global de header, footer, modais foi removido)
            ========================================================== */
+
+        /* Adicionando Variáveis CSS */
+        :root {
+            /* Cor de destaque e outras variáveis globais (necessário para o CSS funcionar) */
+            --green-accent: #a4d32a;
+            --text-color-dark: #333;
+            --text-color-medium: #666;
+            --text-color-light: #999;
+            --border-color-light: #eee;
+            --border-color-medium: #ccc;
+            --error-color: #ff4444;
+            --success-color: #5cb85c;
+
+            /* NOVO: Variável da cor de hover vinda do DB */
+            --cor-acento-hover: <?php echo $cor_acento_hover; ?>;
+        }
+
 
         /* --- Layout da Página de Perfil --- */
         .profile-title {
@@ -315,7 +351,11 @@ try {
         .password-section p { font-size: 0.9em; color: var(--text-color-medium); margin-top: 5px; }
         .submit-button-container { text-align: right; margin-top: 30px; }
         .btn-salvar { display: inline-block; padding: 10px 25px; border-radius: 4px; font-size: 0.9em; font-weight: bold; text-align: center; text-decoration: none; cursor: pointer; transition: all 0.3s ease; border: 1px solid var(--green-accent); background-color: var(--green-accent); color: #fff; }
-        .btn-salvar:hover { background-color: #8cc600; border-color: #8cc600; }
+
+        /* USO DA VARIÁVEL DO DB */
+        .btn-salvar:hover { background-color: var(--cor-acento-hover); border-color: var(--cor-acento-hover); }
+
+        /* Mantendo o hover do botão de adicionar novo (cinza) */
         .btn-salvar.btn-add-new { background-color: #555; border-color: #555; }
         .btn-salvar.btn-add-new:hover { background-color: #333; border-color: #333; }
         a.cancel-edit { margin-left: 10px; font-size: 0.9em; color: var(--text-color-medium); text-decoration: underline; }
@@ -338,7 +378,7 @@ try {
             font-size: 0.8em;
             font-weight: bold;
             color: var(--green-accent);
-            background-color: #f0f9eb;
+            background-color: var(--header-footer-bg);
             padding: 3px 8px;
             border-radius: 4px;
             margin-left: 10px;
@@ -409,10 +449,15 @@ try {
                                 <span>Meus endereços</span>
                             </a>
                         </li>
-                         <li>
+                          <li>
                             <a href="lista-desejos.php">
                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" /></svg>
                                 <span>Lista de desejos</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="suporte.php"> <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"><path stroke-linecap="round" stroke-linejoin="round" d="M8.625 9.75a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H8.25m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H12m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0h-.375m-13.5 3.01c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.184-4.183a1.14 1.14 0 0 1 .778-.332 48.294 48.294 0 0 0 5.83-.498c1.585-.233 2.708-1.626 2.708-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z" /></svg>
+                                <span>Suporte</span>
                             </a>
                         </li>
                         <li>
@@ -421,7 +466,7 @@ try {
                                 <span>Alterar senha</span>
                             </a>
                         </li>
-                         <li>
+                          <li>
                             <a href="logout.php">
                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
                                 <span>Sair</span>
@@ -495,7 +540,7 @@ try {
                     <?php if (!empty($errors) && !isset($errors['db'])): ?>
                         <div class="general-error">Por favor, corrija os erros no formulário.</div>
                     <?php elseif (isset($errors['db'])): ?>
-                         <div class="general-error"><?php echo $errors['db']; ?></div>
+                          <div class="general-error"><?php echo $errors['db']; ?></div>
                     <?php endif; ?>
                     <?php if (!empty($success_message) && ($is_editing || $show_form)): ?>
                         <div class="general-success"><?php echo $success_message; ?></div>
@@ -524,7 +569,7 @@ try {
                         <div class="address-grid">
                             <div class="form-group">
                                 <span class="input-icon">
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498 4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 0 0-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0Z" /></svg>                           </span>
+                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498 4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 0 0-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0Z" /></svg>                           </span>
                                 <label for="cep"><span>*</span>CEP</label>
                                 <div class="form-group-cep">
                                     <input type="tel" id="cep" name="cep" value="<?php echo htmlspecialchars($edit_data['cep'] ?? ''); ?>" required class="<?php echo isset($errors['cep']) ? 'error-border' : ''; ?>">
@@ -544,7 +589,7 @@ try {
 
                             <div class="form-group">
                                 <span class="input-icon">
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"><path stroke-linecap="round" stroke-linejoin="round" d="m2.25 12 8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25" /></svg>                           </span>
+                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"><path stroke-linecap="round" stroke-linejoin="round" d="m2.25 12 8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25" /></svg>                           </span>
                                 <label for="numero"><span>*</span>Número</label>
                                 <input type="text" id="numero" name="numero" value="<?php echo htmlspecialchars($edit_data['numero'] ?? ''); ?>" required class="<?php echo isset($errors['numero']) ? 'error-border' : ''; ?>">
                                 <?php if(isset($errors['numero'])): ?><span class="error-message"><?php echo $errors['numero']; ?></span><?php endif; ?>
@@ -587,8 +632,8 @@ try {
 
                              <div class="form-group full-width">
                                  <span class="input-icon">
-                                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" /></svg>
-                                 </span>
+                                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" /></svg>
+                                </span>
                                  <label for="destinatario"><span>*</span>Destinatário (Nome de quem vai receber)</label>
                                  <input type="text" id="destinatario" name="destinatario" value="<?php echo htmlspecialchars($edit_data['destinatario'] ?? $user_nome); ?>" required class="<?php echo isset($errors['destinatario']) ? 'error-border' : ''; ?>">
                                  <?php if(isset($errors['destinatario'])): ?><span class="error-message"><?php echo $errors['destinatario']; ?></span><?php endif; ?>
@@ -608,7 +653,7 @@ try {
                             <button type="submit" name="salvar_endereco" class="btn-salvar">
                                 <?php echo $is_editing ? 'Salvar Alterações' : 'Salvar Endereço'; ?>
                             </button>
-                             <a href="enderecos.php" class="cancel-edit">Cancelar</a>
+                            <a href="enderecos.php" class="cancel-edit">Cancelar</a>
                         </div>
                     </form>
                 </div>
@@ -621,27 +666,27 @@ try {
     <?php include 'templates/footer.php'; ?>
 
     <div class="modal-overlay" id="login-modal">
-         <div class="modal-content">
-              <div class="modal-header">
-                   <h3 class="modal-title">Identifique-se</h3>
-                   <button class="modal-close" id="close-login-modal">&times;</button>
-              </div>
-              <div class="modal-body">
-                   <form action="login.php" method="POST">
-                        <div class="form-group">
-                             <label for="modal_login_email_header_perfil_end">E-mail ou CPF/CNPJ:</label>
-                             <input type="text" id="modal_login_email_header_perfil_end" name="modal_login_email" placeholder="Digite seu e-mail ou CPF/CNPJ" required>
-                        </div>
-                        <div class="form-group">
-                             <label for="modal_login_senha_header_perfil_end">Senha:</label>
-                             <input type="password" id="modal_login_senha_header_perfil_end" name="modal_login_senha" placeholder="Digite sua senha" required>
-                        </div>
-                        <div class="modal-footer">
-                             <button type="submit" class="btn btn-primary">Continuar</button>
-                        </div>
-                   </form>
-              </div>
-         </div>
+           <div class="modal-content">
+                 <div class="modal-header">
+                       <h3 class="modal-title">Identifique-se</h3>
+                       <button class="modal-close" id="close-login-modal">&times;</button>
+                 </div>
+                 <div class="modal-body">
+                       <form action="login.php" method="POST">
+                             <div class="form-group">
+                                   <label for="modal_login_email_header_perfil_end">E-mail ou CPF/CNPJ:</label>
+                                   <input type="text" id="modal_login_email_header_perfil_end" name="modal_login_email" placeholder="Digite seu e-mail ou CPF/CNPJ" required>
+                             </div>
+                             <div class="form-group">
+                                   <label for="modal_login_senha_header_perfil_end">Senha:</label>
+                                   <input type="password" id="modal_login_senha_header_perfil_end" name="modal_login_senha" placeholder="Digite sua senha" required>
+                             </div>
+                             <div class="modal-footer">
+                                   <button type="submit" class="btn btn-primary">Continuar</button>
+                             </div>
+                       </form>
+                 </div>
+          </div>
     </div>
 
     <div class="cart-overlay" id="cart-overlay"></div>
@@ -656,7 +701,7 @@ try {
             </button>
         </div>
         <div class="cart-body" id="cart-body-content">
-             <div class="cart-empty">
+              <div class="cart-empty">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993 1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
                 <p>Sua sacola está vazia</p>
             </div>
@@ -767,7 +812,7 @@ try {
                 }
             });
             // --- Fim da Lógica Específica ---
-         });
+           });
     </script>
 
 </body>

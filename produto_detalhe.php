@@ -11,7 +11,7 @@ if ($produto_id === 0) {
     die("Produto não especificado."); // Ou redirecionar
 }
 
-// --- NOVO: VERIFICAR LISTA DE DESEJOS ---
+// --- VERIFICAR LISTA DE DESEJOS ---
 $is_on_wishlist = false;
 $user_id = $_SESSION['user_id'] ?? null; // Pega o ID do usuário logado
 
@@ -24,20 +24,19 @@ $page_alert_message = '';
 $exibir_calculador_frete = false; // Padrão
 
 try {
-    // --- NOVO: Query para verificar a lista de desejos ---
+    // --- Query para verificar a lista de desejos ---
     if ($user_id) {
         $stmt_wishlist = $pdo->prepare("SELECT COUNT(*) FROM lista_desejos WHERE usuario_id = ? AND produto_id = ?");
         $stmt_wishlist->execute([$user_id, $produto_id]);
         $is_on_wishlist = $stmt_wishlist->fetchColumn() > 0;
     }
-    // --- FIM NOVO ---
 
     // --- Buscar config do admin para o simulador ---
     $stmt_config = $pdo->prepare("SELECT valor FROM config_site WHERE chave = 'exibir_calculador_frete_produto'");
     $stmt_config->execute();
     $exibir_calculador_frete = filter_var($stmt_config->fetchColumn(), FILTER_VALIDATE_BOOLEAN);
 
-    // --- Buscar Produto ---
+    // --- Buscar Produto (Incluindo a nova coluna 'is_lancamento') ---
     $stmt_prod = $pdo->prepare("
         SELECT p.*, m.nome AS marca_nome
         FROM produtos p
@@ -48,15 +47,14 @@ try {
     $produto = $stmt_prod->fetch(PDO::FETCH_ASSOC);
 
     if (!$produto) {
-         $errors['db'] = "Produto não encontrado ou indisponível.";
-         $page_alert_message = $errors['db'];
+          $errors['db'] = "Produto não encontrado ou indisponível.";
+          $page_alert_message = $errors['db'];
     } else {
         // --- LÓGICA DE DISPONIBILIDADE ---
         $is_disponivel = ($produto['ativo'] && $produto['estoque'] > 0);
 
-        // --- LÓGICA "LANÇAMENTO!" ---
-        date_default_timezone_set('America/Sao_Paulo');
-        $is_lancamento = (strtotime($produto['criado_em']) > strtotime('-30 days'));
+        // --- AJUSTE: LÓGICA "LANÇAMENTO!" (Controlado por Flag do DB) ---
+        $is_lancamento = $produto['is_lancamento'] ?? false;
 
         // --- BUSCAR BREADCRUMBS (CATEGORIA) ---
         $stmt_bc = $pdo->prepare("
@@ -95,8 +93,8 @@ try {
         }
         else if (!empty($produto['imagem_url'])) {
              $galeria_midia[] = [
-                'tipo' => 'imagem',
-                'url' => $produto['imagem_url']
+                 'tipo' => 'imagem',
+                 'url' => $produto['imagem_url']
              ];
         }
 
@@ -105,7 +103,7 @@ try {
         if ($bc_categoria) {
             $categoria_id_para_busca = $bc_categoria['id'];
             $sql_rel = "
-                SELECT p.id, p.nome, p.preco, p.imagem_url, p.ativo, p.estoque
+                SELECT p.id, p.nome, p.preco, p.imagem_url, p.ativo, p.estoque, p.is_lancamento
                 FROM produtos p
                 JOIN produto_categorias pc ON p.id = pc.produto_id
                 WHERE pc.categoria_id = :cid AND p.id != :pid AND p.ativo = true
@@ -131,6 +129,40 @@ function getVimeoEmbedUrl($url) {
     return "";
 }
 
+// ==========================================================
+// LÓGICA DE AVALIAÇÕES (AJUSTADA)
+// ==========================================================
+$avaliacoes = [];
+$total_avaliacoes = 0;
+$media_classificacao = 0;
+try {
+    // AJUSTE NA QUERY: COALESCE(ap.nome_avaliador, u.nome, 'Anônimo')
+    // Busca o nome manual do admin (nome_avaliador), se não houver, busca o nome do usuário (u.nome), se não houver, usa 'Anônimo'.
+    $sql_avaliacoes = "
+        SELECT
+            ap.classificacao, ap.comentario, ap.foto_url, ap.data_avaliacao,
+            COALESCE(ap.nome_avaliador, u.nome, 'Anônimo') AS nome_exibicao
+        FROM avaliacoes_produto ap
+        LEFT JOIN usuarios u ON ap.usuario_id = u.id
+        WHERE ap.produto_id = :pid AND ap.aprovado = TRUE
+        ORDER BY ap.data_avaliacao DESC
+    ";
+    $stmt_avaliacoes = $pdo->prepare($sql_avaliacoes);
+    $stmt_avaliacoes->execute(['pid' => $produto_id]);
+    $avaliacoes = $stmt_avaliacoes->fetchAll(PDO::FETCH_ASSOC);
+    $total_avaliacoes = count($avaliacoes);
+
+    if ($total_avaliacoes > 0) {
+        // Calcula a média
+        $soma_classificacoes = array_sum(array_column($avaliacoes, 'classificacao'));
+        $media_classificacao = round($soma_classificacoes / $total_avaliacoes, 1);
+    }
+} catch (PDOException $e) {
+    error_log("Erro ao buscar avaliações: " . $e->getMessage());
+}
+// ==========================================================
+// FIM DA LÓGICA DE AVALIAÇÕES
+// ==========================================================
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
@@ -147,6 +179,7 @@ function getVimeoEmbedUrl($url) {
            CSS COMPLETO (HEADER, FOOTER, MODALS, ETC.)
            ========================================================== */
         :root {
+            /* Estes são fallbacks. O header.php irá sobrescrevê-los com os valores do DB. */
             --green-accent: #9ad700;
             --header-footer-bg: #e9efe8;
             --nav-bg: #fff;
@@ -157,6 +190,10 @@ function getVimeoEmbedUrl($url) {
             --border-color-medium: #ccc;
             --error-color: #dc3545;
             --success-color: #28a745;
+            --cor-acento-hover: #8cc600;
+            --cor-acento-fundo-hover: #f7f7f7;
+            /* AJUSTE: Cor da borda da avaliação */
+            --review-border-color: #ddd;
         }
         html, body { height: 100%; }
         body { margin: 0; font-family: Arial, sans-serif; background-color: #fff; color: var(--text-color-dark); display: flex; flex-direction: column; }
@@ -165,7 +202,7 @@ function getVimeoEmbedUrl($url) {
         button { cursor: pointer; border: none; background: none; padding: 0;}
         *, *::before, *::after { box-sizing: border-box; }
 
-        /* ... (CSS COMPLETO DO HEADER, NAV, FOOTER, MODALS) ... */
+        /* --- CSS Básico Header (Mockup) --- */
         .sticky-header-wrapper { background-color: var(--header-footer-bg); }
         header { background-color: var(--header-footer-bg); width: 100%; padding: 0 2%; box-sizing: border-box; flex-shrink: 0; }
         .header-top { display: flex; justify-content: flex-end; padding: 8px 2%; box-sizing: border-box; width: 100%; background-color: var(--header-footer-bg); transition: transform 0.3s ease-in-out; transform: translateY(0); will-change: transform; }
@@ -198,7 +235,7 @@ function getVimeoEmbedUrl($url) {
         .header-nav li.visible .sub-menu { opacity: 1; visibility: visible; transition: opacity 0.2s ease; display: block; }
         .header-nav .sub-menu li { border: none; width: 100%; }
         .header-nav .sub-menu li a { padding: 8px 10px; font-size: 14px; font-weight: normal; color: var(--text-color-dark); text-transform: none; display: block; }
-        .header-nav .sub-menu li a:hover { color: var(--green-accent); background-color: #f5f5f5; }
+        .header-nav .sub-menu li a:hover { color: var(--green-accent); background-color: var(--cor-acento-fundo-hover); }
         #minha-conta { position: relative; cursor: pointer; }
         .text-content .dropdown-chevron { display: inline-block; width: 6px; height: 6px; border-right: 2px solid var(--text-color-light); border-bottom: 2px solid var(--text-color-light); transform: rotate(45deg); margin-left: 5px; transition: transform 0.2s ease; vertical-align: middle; }
         #minha-conta.visible .dropdown-chevron { transform: rotate(225deg); }
@@ -206,12 +243,7 @@ function getVimeoEmbedUrl($url) {
         .account-dropdown.visible { opacity: 1; visibility: visible; transition: opacity 0.2s ease; }
         .account-dropdown::before { content: ""; position: absolute; bottom: 100%; right: 25px; margin-bottom: -1px; border-left: 10px solid transparent; border-right: 10px solid transparent; border-bottom: 10px solid #4a4a4a; }
         .account-dropdown .btn-entrar { display: block; width: 100%; padding: 10px; background-color: #fff; color: #333; font-size: 15px; font-weight: bold; text-align: center; border: none; border-radius: 25px; cursor: pointer; box-sizing: border-box; transition: transform 0.2s ease; }
-        .account-dropdown .btn-entrar:hover { transform: scale(1.03); }
-        .account-dropdown .divider { text-align: center; margin: 15px 0; color: #ccc; position: relative; font-size: 13px; }
-        .account-dropdown .divider::before, .account-dropdown .divider::after { content: ""; position: absolute; top: 50%; width: 38%; height: 1px; background-color: #888; }
-        .account-dropdown .divider::before { left: 0; } .account-dropdown .divider::after { right: 0; }
-        .account-dropdown .link-cadastrar { display: block; text-align: center; color: #fff; font-size: 14px; }
-        .account-dropdown .link-cadastrar:hover { text-decoration: underline; }
+        .account-dropdown .btn-entrar:hover { background-color: var(--cor-acento-hover); }
         @media (min-width: 769px) {
             .sticky-header-wrapper { position: sticky; top: 0; z-index: 999; background-color: var(--header-footer-bg); }
              .header-top-hidden + header { box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
@@ -222,6 +254,8 @@ function getVimeoEmbedUrl($url) {
         .sticky-header-wrapper > header > .header-main { background-color: var(--header-footer-bg); }
         .sticky-header-wrapper > nav.header-nav { background-color: var(--nav-bg); }
         .main-content { flex-grow: 1; padding: 20px 0; background-color: #fff; }
+
+        /* --- CSS Básico Footer (Mockup) --- */
         .newsletter-section { background-color: var(--header-footer-bg); padding: 40px 0; text-align: center; flex-shrink: 0; }
         .newsletter-section h3 { margin-top: 0; margin-bottom: 10px; font-size: 1.2em; color: var(--text-color-dark); font-weight: bold; text-transform: uppercase; }
         .newsletter-section p { font-size: 0.9em; color: var(--text-color-medium); margin-bottom: 20px; }
@@ -236,21 +270,14 @@ function getVimeoEmbedUrl($url) {
         .footer-column ul li { margin-bottom: 8px; }
         .footer-column ul li a { color: var(--text-color-medium); font-size: 0.9em; }
         .footer-column ul li a:hover { color: var(--green-accent); }
-        .footer-column p { font-size: 0.9em; line-height: 1.5; margin: 5px 0; display: flex; align-items: center; color: var(--text-color-medium); }
-        .footer-column p i svg { fill: var(--text-color-medium); }
-        .footer-column p a { color: var(--text-color-medium); }
-        .footer-column p a:hover { color: var(--green-accent); }
-        .footer-icons img { max-height: 34px; margin-right: 8px; margin-bottom: 8px; vertical-align: middle; }
-        .footer-column-seguranca .footer-icons { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-        .footer-column-seguranca .footer-icons a { display: inline-block; }
-        .footer-column-seguranca .footer-icons img { max-height: 35px; max-width: 120px; margin-right: 0; margin-bottom: 0; }
         .social-icons { text-align: left; padding: 20px 0; }
         .social-icons a { display: inline-flex; align-items: center; justify-content: center; margin-right: 10px; color: #555; width: 32px; height: 32px; background-color: transparent; border-radius: 0; transition: color 0.2s ease; }
         .social-icons a:hover { color: var(--green-accent); }
         .social-icons a svg { width: 100%; height: 100%; fill: currentColor; }
-        .social-icons img { display: none; }
         .footer-credits { border-top: 1px solid var(--border-color-medium); padding-top: 20px; margin-top: 30px; font-size: 0.75em; color: #888; text-align: center; }
         .footer-credits p strong { color: var(--text-color-medium); }
+
+        /* --- CSS Modais (Mockup) --- */
         .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.6); display: flex; justify-content: center; align-items: center; z-index: 1000; opacity: 0; visibility: hidden; transition: opacity 0.3s ease, visibility 0s linear 0.3s; }
         .modal-overlay.modal-open { opacity: 1; visibility: visible; transition: opacity 0.3s ease; }
         .modal-content { background-color: #fff; padding: 30px; border-radius: 5px; width: 90%; max-width: 450px; box-shadow: 0 5px 15px rgba(0,0,0,0.2); position: relative; transform: translateY(-20px); transition: transform 0.3s ease-out; }
@@ -264,50 +291,105 @@ function getVimeoEmbedUrl($url) {
         .modal-body .form-group input { width: 100%; padding: 12px; border: 1px solid var(--border-color-medium); border-radius: 4px; box-sizing: border-box; font-size: 1em; }
         .modal-footer { margin-top: 25px; text-align: right; }
         .modal-footer .btn-primary { min-width: 120px; }
-        .modal-body .error-message { color: var(--error-color); font-size: 0.9em; margin-top: 10px; text-align: left; }
-        .cart-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.6); z-index: 1001; opacity: 0; visibility: hidden; transition: opacity 0.3s ease; }
-        .cart-overlay.open { opacity: 1; visibility: visible; }
-        .cart-modal { position: fixed; top: 0; right: 0; width: 100%; max-width: 400px; height: 100%; background-color: #fff; z-index: 1002; display: flex; flex-direction: column; box-shadow: -5px 0 15px rgba(0,0,0,0.15); transform: translateX(100%); transition: transform 0.3s ease-in-out; }
-        .cart-modal.open { transform: translateX(0); }
-        .cart-header { display: flex; justify-content: space-between; align-items: center; padding: 15px 20px; border-bottom: 1px solid var(--border-color-light); flex-shrink: 0; }
-        .cart-header-title { display: flex; align-items: center; gap: 10px; font-size: 1.1em; font-weight: bold; color: var(--text-color-dark); }
-        .cart-header-title svg { width: 24px; height: 24px; stroke: var(--text-color-dark); fill: none; stroke-width: 1.5; }
-        .cart-close-btn { cursor: pointer; padding: 5px; }
-        .cart-close-btn svg { width: 40px; height: 40px; fill: var(--text-color-dark); }
-        .cart-body { flex-grow: 1; overflow-y: auto; padding: 20px; } /* AJUSTADO */
-        .cart-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-color-light); padding: 20px 0; }
-        .cart-empty svg { width: 60px; height: 60px; stroke: var(--border-color-medium); fill: none; stroke-width: 1.5; }
-        .cart-empty p { font-size: 1.1em; font-weight: bold; color: var(--text-color-medium); margin-top: 15px; }
-        .cart-footer { flex-shrink: 0; border-top: 1px solid var(--border-color-light); padding: 20px; background-color: #f9f9f9; }
-        .cart-footer-info { font-size: 0.8em; color: var(--text-color-light); border-bottom: 1px dashed var(--border-color-medium); padding-bottom: 15px; margin-bottom: 15px; }
-        .cart-footer-info p { margin: 5px 0; }
-        .cart-footer-actions { display: flex; flex-direction: column; gap: 15px; }
-        .cart-continue-btn { text-align: center; color: var(--text-color-medium); font-size: 0.9em; font-weight: bold; }
-        .cart-continue-btn:hover { color: var(--text-color-dark); }
-        .cart-checkout-btn { width: 100%; text-align: center; padding: 15px; font-size: 1em; border-radius: 25px; }
         .btn { display: inline-block; padding: 12px 35px; border-radius: 4px; font-size: 1em; font-weight: normal; text-align: center; text-decoration: none; cursor: pointer; transition: all 0.3s ease; border: 1px solid transparent; min-width: 150px; }
         .btn-primary { background-color: var(--green-accent); color: #fff; border-color: var(--green-accent); }
-        .btn-primary:hover { background-color: #8cc600; border-color: #8cc600; }
+        .btn-primary:hover { background-color: var(--cor-acento-hover); border-color: var(--cor-acento-hover); }
 
-        /* Grid de Produtos (usado em Relacionados e index) */
+        /* Grid de Produtos (usado em Relacionados) */
         .product-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 25px; align-items: stretch; }
         .product-item { text-align: center; border: 1px solid var(--border-color-light); border-radius: 8px; padding: 15px; transition: box-shadow 0.2s ease, transform 0.2s ease; display: flex; flex-direction: column; }
         .product-item:hover { box-shadow: 0 6px 12px rgba(0,0,0,0.1); transform: translateY(-3px); }
         .product-item a { text-decoration: none; color: inherit; display: flex; flex-direction: column; flex-grow: 1; }
         .product-image-container { position: relative; overflow: hidden; margin-bottom: 15px; }
-        .product-image-container img { max-width: 100%; height: 180px; object-fit: contain; display: block; margin-left: auto; margin-right: auto; margin-bottom: 0; transition: transform 0.3s ease; }
+        .product-image-container img { max-width: 100%; height: 180px; object-fit: contain; display: block; margin: 0 auto; transition: transform 0.3s ease; }
         .product-item a:hover .product-image-container img { transform: scale(1.05); }
         .product-hover-buttons { position: absolute; bottom: 0; left: 0; width: 100%; background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(2px); padding: 10px; display: flex; justify-content: center; gap: 10px; opacity: 0; visibility: hidden; transform: translateY(100%); transition: opacity 0.3s ease, visibility 0.3s ease, transform 0.3s ease; }
-        .product-item a:hover .product-hover-buttons { opacity: 1; visibility: visible; transform: translateY(0); }
+        .product-item a:hover .product-hover-buttons { opacity: 1; visibility: visible; transform: translateY(0); background: var(--cor-acento-fundo-hover); }
+        .product-hover-buttons.esgotado { background: rgba(255, 255, 255, 0.9); justify-content: center; align-items: center; }
+        .btn-esgotado { font-size: 1em; font-weight: bold; color: var(--error-color); text-transform: uppercase; }
         .btn-hover { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px; border: none; border-radius: 20px; font-size: 0.8em; font-weight: bold; text-transform: uppercase; cursor: pointer; transition: background-color 0.2s ease, color 0.2s ease; background-color: var(--green-accent); color: #fff; flex-grow: 1; max-width: 48%; }
-        .btn-hover:hover { background-color: #8cc600; }
+        .btn-hover:hover { background-color: var(--cor-acento-hover); }
         .btn-hover svg { width: 16px; height: 16px; }
         .product-item h3 { font-size: 0.95em; color: var(--text-color-dark); margin-bottom: 10px; height: 2.4em; line-height: 1.2em; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; min-height: 2.4em; }
         .product-item .price { margin-top: auto; font-size: 1.75rem; color: var(--green-accent); font-weight: 700; line-height: 1; }
 
         /* ==========================================================
-           ESTILOS - PÁGINA DE DETALHE DO PRODUTO
+           ESTILOS - PÁGINA DE DETALHE DO PRODUTO (REFINADO)
            ========================================================== */
+
+        /* --- Exibição da Média de Avaliação --- */
+        .rating-display { font-size: 1.5em; color: var(--text-color-medium); margin-top: 5px; display: flex; align-items: center; }
+        .rating-display .star { color: orange; }
+        .review-count { font-size: 0.9em; color: var(--text-color-light); margin-left: 10px; }
+
+        /* --- AJUSTE: Estilos da Lista de Avaliações --- */
+        .review-list-wrapper { margin-top: 20px; }
+
+        .avaliacao-item {
+            border: 1px solid var(--review-border-color); /* Borda ao redor */
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px; /* Espaçamento entre avaliações */
+            background-color: #fcfcfc;
+        }
+
+        .avaliacao-header {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+            gap: 10px; /* Espaço entre avatar e nome */
+            justify-content: space-between; /* Para manter a data à direita */
+        }
+
+        .avaliador-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .avaliador-avatar {
+            width: 35px;
+            height: 35px;
+            border-radius: 50%;
+            background-color: var(--border-color-light); /* Cor de fundo para o ícone */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .avaliador-avatar svg {
+            width: 20px;
+            height: 20px;
+            fill: var(--text-color-medium); /* Cor do ícone de pessoa */
+        }
+
+        .avaliador-nome-data {
+            flex-grow: 1;
+            line-height: 1.2;
+        }
+
+        .avaliador-nome-data strong {
+            font-weight: 700;
+            color: var(--text-color-dark);
+            display: block;
+        }
+
+        .avaliacao-rating { margin-bottom: 10px; }
+        .avaliacao-rating .star { color: orange; font-size: 1.1em; }
+        .avaliacao-date { font-size: 0.8em; color: var(--text-color-light); }
+        .avaliacao-comentario { margin: 10px 0 15px 0; font-size: 0.95em; color: var(--text-color-medium); }
+
+        /* Imagem Maior */
+        .avaliacao-foto img {
+            max-width: 235px; /* Aumenta o tamanho da imagem */
+            max-height: 150px;
+            object-fit: cover;
+            border-radius: 4px;
+            margin-top: 10px;
+            border: 1px solid var(--border-color-medium);
+            cursor: zoom-in;
+        }
+        /* --- FIM AJUSTE --- */
 
         /* --- NOVO: Estilo Lista de Desejos --- */
         .wishlist-button {
@@ -323,7 +405,7 @@ function getVimeoEmbedUrl($url) {
             justify-content: center;
             box-shadow: 0 2px 5px rgba(0,0,0,0.1);
             cursor: pointer;
-            z-index: 5; /* Para ficar acima da imagem */
+            z-index: 5;
             transition: all 0.2s ease;
         }
         .wishlist-button:hover {
@@ -337,9 +419,8 @@ function getVimeoEmbedUrl($url) {
             stroke-width: 2;
             transition: all 0.2s ease;
         }
-        /* Coração preenchido de vermelho */
         .wishlist-button.added svg {
-            fill: var(--error-color); /* Vermelho */
+            fill: var(--error-color);
             stroke: var(--error-color);
         }
         /* --- FIM NOVO --- */
@@ -380,7 +461,7 @@ function getVimeoEmbedUrl($url) {
             padding: 5px;
             box-sizing: border-box;
             transition: border-color 0.2s ease;
-            position: relative; /* Adicionado para o ícone play */
+            position: relative;
         }
         .thumb-item.active,
         .thumb-item:hover {
@@ -392,13 +473,13 @@ function getVimeoEmbedUrl($url) {
             object-fit: contain;
         }
         .video-thumb-icon {
-            position: absolute; /* MUDANÇA: de span para ícone sobreposto */
+            position: absolute;
             top: 0; left: 0;
             width: 100%; height: 100%;
             display: flex;
             align-items: center;
             justify-content: center;
-            background-color: rgba(0, 0, 0, 0.3); /* Overlay escuro */
+            background-color: rgba(0, 0, 0, 0.3);
             opacity: 0.8;
             transition: opacity 0.2s ease;
         }
@@ -406,7 +487,7 @@ function getVimeoEmbedUrl($url) {
         .video-thumb-icon svg {
              width: 30px;
              height: 30px;
-             fill: #fff; /* Cor do ícone */
+             fill: #fff;
         }
 
         /* View Principal (Imagem + Vídeo) */
@@ -467,7 +548,7 @@ function getVimeoEmbedUrl($url) {
             display: none;
         }
         #video-play-button svg { width: 50px; height: 50px; fill: #fff; display: block; margin-left: 5px; }
-        #video-play-button:hover { background-color: rgba(154, 215, 0, 0.9); transform: translate(-50%, -50%) scale(1.1); }
+        #video-play-button:hover { background-color: var(--cor-acento-hover); transform: translate(-50%, -50%) scale(1.1); }
         #video-iframe { display: none; width: 100%; height: 100%; position: absolute; top: 0; left: 0; }
 
         /* Lupa/Zoom */
@@ -496,7 +577,7 @@ function getVimeoEmbedUrl($url) {
             box-shadow: 0 4px 10px rgba(0,0,0,0.2);
         }
         .product-info {
-             position: relative; /* Contexto para o #zoom-result */
+             position: relative;
         }
 
         .product-info h1 { font-size: 1.8em; font-weight: bold; color: var(--text-color-dark); margin: 0 0 10px 0; line-height: 1.3; }
@@ -510,7 +591,7 @@ function getVimeoEmbedUrl($url) {
         .quantity-selector input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
         .quantity-selector input[type=number] { -moz-appearance: textfield; }
         .btn-comprar { display: block; width: 100%; padding: 15px 20px; margin-top: 20px; background-color: var(--green-accent); color: #fff; border: none; border-radius: 4px; font-size: 1.1em; font-weight: bold; text-transform: uppercase; cursor: pointer; transition: background-color 0.2s ease; }
-        .btn-comprar:hover { background-color: #8cc600; }
+        .btn-comprar:hover { background-color: var(--cor-acento-hover); }
         .shipping-calculator { margin-top: 25px; border-top: 1px solid var(--border-color-light); padding-top: 20px; }
         .shipping-calculator label { font-weight: bold; font-size: 0.9em; display: block; margin-bottom: 8px; }
         .shipping-calculator .shipping-form { display: flex; gap: 10px; }
@@ -538,7 +619,7 @@ function getVimeoEmbedUrl($url) {
         .product-related-section { margin-top: 50px; padding-top: 30px; border-top: 1px solid var(--border-color-light); }
          .product-related-section h2 { font-size: 1.5em; color: var(--text-color-dark); font-weight: bold; text-align: center; margin-bottom: 30px; }
          .general-error { color: var(--error-color); font-weight: bold; text-align: center; margin-bottom: 15px; }
-         .product-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 25px; align-items: stretch; }
+         .product-related-section .product-grid { grid-template-columns: repeat(4, 1fr); gap: 25px; align-items: stretch; }
          .product-item { text-align: center; border: 1px solid var(--border-color-light); border-radius: 8px; padding: 15px; transition: box-shadow 0.2s ease, transform 0.2s ease; display: flex; flex-direction: column; }
          .product-item:hover { box-shadow: 0 6px 12px rgba(0,0,0,0.1); transform: translateY(-3px); }
          .product-item a { text-decoration: none; color: inherit; display: flex; flex-direction: column; flex-grow: 1; }
@@ -548,11 +629,11 @@ function getVimeoEmbedUrl($url) {
          .product-item h3 { font-size: 0.95em; color: var(--text-color-dark); margin-bottom: 10px; height: 2.4em; line-height: 1.2em; overflow: hidden; min-height: 2.4em; }
          .product-item .price { margin-top: auto; font-size: 1.75rem; color: var(--green-accent); font-weight: 700; line-height: 1; }
          .product-hover-buttons { position: absolute; bottom: 0; left: 0; width: 100%; background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(2px); padding: 10px; display: flex; justify-content: center; gap: 10px; opacity: 0; visibility: hidden; transform: translateY(100%); transition: opacity 0.3s ease, visibility 0.3s ease, transform 0.3s ease; }
-         .product-item a:hover .product-hover-buttons { opacity: 1; visibility: visible; transform: translateY(0); }
+         .product-item a:hover .product-hover-buttons { opacity: 1; visibility: visible; transform: translateY(0); background: var(--cor-acento-fundo-hover); }
          .product-hover-buttons.esgotado { background: rgba(255, 255, 255, 0.9); justify-content: center; align-items: center; }
          .btn-esgotado { font-size: 1em; font-weight: bold; color: var(--error-color); text-transform: uppercase; }
          .btn-hover { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px; border: none; border-radius: 20px; font-size: 0.8em; font-weight: bold; text-transform: uppercase; cursor: pointer; transition: background-color 0.2s ease, color 0.2s ease; background-color: var(--green-accent); color: #fff; flex-grow: 1; max-width: 48%; }
-         .btn-hover:hover { background-color: #8cc600; }
+         .btn-hover:hover { background-color: var(--cor-acento-hover); }
          .btn-hover svg { width: 16px; height: 16px; }
 
         /* --- Responsividade (Específica da Página) --- */
@@ -579,6 +660,10 @@ function getVimeoEmbedUrl($url) {
             .tab-link { font-size: 1em; padding: 10px 15px; }
             .product-related-section h2 { font-size: 1.3em; }
             .product-related-section .product-grid { grid-template-columns: repeat(2, 1fr); gap: 15px; }
+            /* AJUSTE: Responsividade da Avaliação */
+            .avaliacao-item { padding: 15px; }
+            .avaliacao-header { flex-direction: column; align-items: flex-start; gap: 5px; }
+            .avaliador-info { width: 100%; }
         }
     </style>
 </head>
@@ -665,6 +750,18 @@ function getVimeoEmbedUrl($url) {
                     <h1><?php echo htmlspecialchars($produto['nome']); ?></h1>
                     <span class="product-ref">Ref: SKU-<?php echo $produto['id']; ?></span>
 
+                    <?php if ($total_avaliacoes > 0): ?>
+                    <div class="rating-display">
+                        <?php
+                            // Renderiza estrelas cheias e vazias
+                            $full_stars = floor($media_classificacao);
+                            $empty_stars = 5 - $full_stars;
+                            for ($i = 0; $i < $full_stars; $i++) { echo '<span class="star">★</span>'; }
+                            for ($i = 0; $i < $empty_stars; $i++) { echo '<span class="star" style="opacity: 0.3;">★</span>'; }
+                        ?>
+                        <span class="review-count">(<?php echo $total_avaliacoes; ?> Avaliações)</span>
+                    </div>
+                    <?php endif; ?>
                     <?php if ($is_disponivel): ?>
                         <p class="price">R$ <?php echo number_format($produto['preco'], 2, ',', '.'); ?></p>
 
@@ -699,16 +796,60 @@ function getVimeoEmbedUrl($url) {
                         </div>
                     <?php endif; ?>
                 </div>
-            </div> <div class="product-details-bottom">
+            </div>
+
+            <div class="product-details-bottom">
                 <div class="product-tabs">
                     <button class="tab-link active" data-tab="descricao">Descrição Geral</button>
-                    <button class="tab-link" data-tab="avaliacoes">Avaliações</button>
+                    <button class="tab-link" data-tab="avaliacoes">Avaliações (<?php echo $total_avaliacoes; ?>)</button>
                 </div>
+
                 <div id="tab-descricao" class="tab-content active">
                     <p><?php echo nl2br(htmlspecialchars($produto['descricao'])); ?></p>
                 </div>
+
                 <div id="tab-avaliacoes" class="tab-content">
-                    <p>Nenhuma avaliação para este produto ainda.</p>
+                    <div class="review-list-wrapper">
+                        <?php if ($total_avaliacoes > 0): ?>
+                            <?php foreach ($avaliacoes as $avaliacao): ?>
+                                <div class="avaliacao-item">
+                                    <div class="avaliacao-header">
+                                        <div class="avaliador-info">
+                                            <div class="avaliador-avatar">
+                                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M7.5 6a4.5 4.5 0 1 1 9 0 4.5 4.5 0 0 1-9 0ZM3.751 20.105a8.25 8.25 0 0 1 16.498 0 .75.75 0 0 1-.437.695A18.683 18.683 0 0 1 12 22.5c-2.786 0-5.433-.615-7.812-1.7a.75.75 0 0 1-.437-.695Z" clip-rule="evenodd" /></svg>
+                                            </div>
+                                            <div class="avaliador-nome-data">
+                                                <strong><?php echo htmlspecialchars($avaliacao['nome_exibicao']); ?></strong>
+                                                <span class="avaliacao-date">Avaliado em <?php echo (new DateTime($avaliacao['data_avaliacao']))->format('d/m/Y'); ?></span>
+                                            </div>
+                                        </div>
+                                        <span class="avaliacao-date"><?php echo (new DateTime($avaliacao['data_avaliacao']))->format('d/m/Y'); ?></span>
+                                    </div>
+
+                                    <div class="avaliacao-rating">
+                                        <?php
+                                            $classificacao = (int)$avaliacao['classificacao'];
+                                            $empty_stars = 5 - $classificacao;
+                                            for ($i = 0; $i < $classificacao; $i++) { echo '<span class="star">★</span>'; }
+                                            for ($i = 0; $i < $empty_stars; $i++) { echo '<span class="star" style="opacity: 0.3;">★</span>'; }
+                                        ?>
+                                    </div>
+
+                                    <?php if (!empty($avaliacao['comentario'])): ?>
+                                        <p class="avaliacao-comentario"><?php echo nl2br(htmlspecialchars($avaliacao['comentario'])); ?></p>
+                                    <?php endif; ?>
+
+                                    <?php if (!empty($avaliacao['foto_url'])): ?>
+                                        <div class="avaliacao-foto">
+                                            <img src="<?php echo htmlspecialchars($avaliacao['foto_url']); ?>" alt="Foto do Cliente">
+                                        </div>
+                                    <?php endif; ?>
+                                </div>
+                                <?php endforeach; ?>
+                        <?php else: ?>
+                            <p>Nenhuma avaliação encontrada para este produto ainda.</p>
+                        <?php endif; ?>
+                    </div>
                 </div>
             </div>
 
@@ -717,7 +858,7 @@ function getVimeoEmbedUrl($url) {
                  <h2>Produtos Relacionados</h2>
                  <div class="product-grid">
                      <?php foreach ($produtos_relacionados as $rel_produto): ?>
-                        <?php $is_rel_disponivel = ($rel_produto['ativo'] && $rel_produto['estoque'] > 0); ?>
+                         <?php $is_rel_disponivel = ($rel_produto['ativo'] && $rel_produto['estoque'] > 0); ?>
                          <div class="product-item">
                              <a href="produto_detalhe.php?id=<?php echo $rel_produto['id']; ?>">
                                  <div class="product-image-container">
@@ -730,8 +871,8 @@ function getVimeoEmbedUrl($url) {
                                              ESPIAR
                                          </button>
                                          <button type="button" class="btn-hover btn-buy-index" data-id="<?php echo $rel_produto['id']; ?>">
-                                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
-                                             COMPRAR
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-bag" viewBox="0 0 16 16"><path d="M8 1a2.5 2.5 0 0 1 2.5 2.5V4h-5v-.5A2.5 2.5 0 0 1 8 1m3.5 3v-.5a3.5 3.5 0 1 0-7 0V4H1v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4zM2 5h12v9a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/></svg>
+                                            COMPRAR
                                          </button>
                                      </div>
                                      <?php else: ?>
@@ -754,56 +895,27 @@ function getVimeoEmbedUrl($url) {
     <?php include 'templates/footer.php'; ?>
 
     <div class="modal-overlay" id="login-modal">
-         <div class="modal-content">
-              <div class="modal-header">
-                   <h3 class="modal-title">Identifique-se</h3>
-                   <button class="modal-close" data-dismiss="modal">&times;</button>
-              </div>
-              <div class="modal-body">
-                   <form action="login.php" method="POST">
-                        <div class="form-group">
-                             <label for="modal_login_email_header_detalhes">E-mail ou CPF/CNPJ:</label>
-                             <input type="text" id="modal_login_email_header_detalhes" name="modal_login_email" placeholder="Digite seu e-mail ou CPF/CNPJ" required>
-                        </div>
-                        <div class="form-group">
-                             <label for="modal_login_senha_header_detalhes">Senha:</label>
-                             <input type="password" id="modal_login_senha_header_detalhes" name="modal_login_senha" placeholder="Digite sua senha" required>
-                        </div>
-                        <div class="modal-footer">
-                             <button type="submit" class="btn btn-primary">Continuar</button>
-                        </div>
-                   </form>
-              </div>
-         </div>
-    </div>
-
-    <div class="cart-overlay" id="cart-overlay"></div>
-    <div class="cart-modal" id="cart-modal">
-        <div class="cart-header">
-            <div class="cart-header-title">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
-                <span>Sacola de Compras</span>
-            </div>
-            <button class="cart-close-btn" data-dismiss="modal">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"/></svg>
-            </button>
-        </div>
-        <div class="cart-body" id="cart-body-content">
-             <div class="cart-empty">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
-                <p>Sua sacola está vazia</p>
-            </div>
-        </div>
-        <div class="cart-footer">
-            <div class="cart-footer-info">
-                <p>* Calcule seu frete na página de finalização.</p>
-                <p>* Insira seu cupom de desconto na página de finalização.</p>
-            </div>
-            <div class="cart-footer-actions">
-                 <a href="#" class="cart-continue-btn" data-dismiss="modal">< Continuar Comprando</a>
-                 <a href="checkout.php" class="btn btn-primary cart-checkout-btn">COMPRAR AGORA</a>
-            </div>
-        </div>
+           <div class="modal-content">
+                 <div class="modal-header">
+                       <h3 class="modal-title">Identifique-se</h3>
+                       <button class="modal-close" data-dismiss="modal">&times;</button>
+                 </div>
+                 <div class="modal-body">
+                       <form action="login.php" method="POST">
+                             <div class="form-group">
+                                   <label for="modal_login_email_header_detalhes">E-mail ou CPF/CNPJ:</label>
+                                   <input type="text" id="modal_login_email_header_detalhes" name="modal_login_email" placeholder="Digite seu e-mail ou CPF/CNPJ" required>
+                             </div>
+                             <div class="form-group">
+                                   <label for="modal_login_senha_header_detalhes">Senha:</label>
+                                   <input type="password" id="modal_login_senha_header_detalhes" name="modal_login_senha" placeholder="Digite sua senha" required>
+                             </div>
+                             <div class="modal-footer">
+                                   <button type="submit" class="btn btn-primary">Continuar</button>
+                             </div>
+                       </form>
+                 </div>
+          </div>
     </div>
 
     <div class="modal-overlay" id="info-modal">
@@ -822,9 +934,10 @@ function getVimeoEmbedUrl($url) {
     </div>
 
     <div class="modal-overlay" id="delete-confirm-modal">
-         <div class="modal-content">
+           <div class="modal-content">
              </div>
     </div>
+
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/OwlCarousel2/2.3.4/owl.carousel.min.js"></script>
@@ -1053,12 +1166,8 @@ function getVimeoEmbedUrl($url) {
                         if (data.status === 'success') {
                             if (data.action === 'added') {
                                 this.classList.add('added');
-                                // Opcional: Mostrar alerta
-                                // alert(data.message);
                             } else {
                                 this.classList.remove('added');
-                                // Opcional: Mostrar alerta
-                                // alert(data.message);
                             }
                         } else {
                             // Se o erro for 'login', redireciona para o login
@@ -1078,13 +1187,13 @@ function getVimeoEmbedUrl($url) {
 
             // --- LÓGICA MODAL DE INFORMAÇÃO (Erro de DB) ---
             <?php if (isset($errors['db']) && !empty($page_alert_message)): ?>
-                const infoModal = document.getElementById('info-modal');
-                const infoModalMessage = document.getElementById('info-modal-message');
-                if (infoModal && infoModalMessage) {
-                   infoModalMessage.innerHTML = <?php echo json_encode($page_alert_message); ?>;
-                   infoModal.classList.add('modal-open');
-                }
-             <?php endif; ?>
+                 const infoModal = document.getElementById('info-modal');
+                 const infoModalMessage = document.getElementById('info-modal-message');
+                 if (infoModal && infoModalMessage) {
+                    infoModalMessage.innerHTML = <?php echo json_encode($page_alert_message); ?>;
+                    infoModal.classList.add('modal-open');
+                 }
+            <?php endif; ?>
 
         }); // Fim do DOMContentLoaded
     </script>

@@ -102,9 +102,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['salvar_produto'])) {
     $imagem_url = trim($_POST['imagem_url']);
     $marca_id = (!empty($_POST['marca_id']) && $_POST['marca_id'] !== '0') ? (int)$_POST['marca_id'] : null;
     $id = isset($_POST['id']) ? (int)$_POST['id'] : null;
+
+    // Checkboxes (Flags)
     $ativo = isset($_POST['ativo']);
     $destaque = isset($_POST['destaque']);
     $mais_vendido = isset($_POST['mais_vendido']);
+    $is_lancamento = isset($_POST['is_lancamento']); // <-- NOVO
 
     // Correção: Se for NOVO produto (sem ID) e ATIVO não for marcado, ele deve ser inativo (false)
     if (!$id && !isset($_POST['ativo'])) { $ativo = false; }
@@ -118,12 +121,33 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['salvar_produto'])) {
     } else {
         try {
             if ($id) { // UPDATE
-                $sql = "UPDATE produtos SET nome = :nome, descricao = :descricao, preco = :preco, estoque = :estoque, imagem_url = :imagem_url, destaque = :destaque, marca_id = :marca_id, ativo = :ativo, mais_vendido = :mais_vendido WHERE id = :id";
+                $sql = "UPDATE produtos SET
+                            nome = :nome,
+                            descricao = :descricao,
+                            preco = :preco,
+                            estoque = :estoque,
+                            imagem_url = :imagem_url,
+                            destaque = :destaque,
+                            marca_id = :marca_id,
+                            ativo = :ativo,
+                            mais_vendido = :mais_vendido,
+                            is_lancamento = :is_lancamento -- <-- NOVO
+                        WHERE id = :id";
                 $stmt = $pdo->prepare($sql);
                 $stmt->bindParam(':id', $id, PDO::PARAM_INT);
             } else { // INSERT
-                $sql = "INSERT INTO produtos (nome, descricao, preco, estoque, imagem_url, destaque, marca_id, ativo, mais_vendido, criado_em)
-                        VALUES (:nome, :descricao, :preco, :estoque, :imagem_url, :destaque, :marca_id, :ativo, :mais_vendido, NOW())";
+                $sql = "INSERT INTO produtos (
+                            nome, descricao, preco, estoque, imagem_url,
+                            destaque, marca_id, ativo, mais_vendido,
+                            is_lancamento, -- <-- NOVO
+                            criado_em
+                        )
+                        VALUES (
+                            :nome, :descricao, :preco, :estoque, :imagem_url,
+                            :destaque, :marca_id, :ativo, :mais_vendido,
+                            :is_lancamento, -- <-- NOVO
+                            NOW()
+                        )";
                 $stmt = $pdo->prepare($sql);
             }
             $stmt->bindParam(':nome', $nome, PDO::PARAM_STR);
@@ -131,10 +155,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['salvar_produto'])) {
             $stmt->bindParam(':preco', $preco);
             $stmt->bindParam(':estoque', $estoque, PDO::PARAM_INT);
             $stmt->bindParam(':imagem_url', $imagem_url, PDO::PARAM_STR);
-            $stmt->bindParam(':marca_id', $marca_id, $marca_id === null ? PDO::PARAM_NULL : PDO::PARAM_INT); // Corrigido bind
+            $stmt->bindParam(':marca_id', $marca_id, $marca_id === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
             $stmt->bindParam(':ativo', $ativo, PDO::PARAM_BOOL);
             $stmt->bindParam(':destaque', $destaque, PDO::PARAM_BOOL);
             $stmt->bindParam(':mais_vendido', $mais_vendido, PDO::PARAM_BOOL);
+            $stmt->bindParam(':is_lancamento', $is_lancamento, PDO::PARAM_BOOL); // <-- NOVO
             $stmt->execute();
 
             if ($id) {
@@ -161,12 +186,25 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['salvar_produto'])) {
 if (isset($_GET['delete_produto'])) {
     $id = (int)$_GET['delete_produto'];
     try {
-        $sql = "DELETE FROM produtos WHERE id = :id"; // ON DELETE CASCADE deve cuidar de produto_midia e produto_categorias
+        $sql = "DELETE FROM produtos WHERE id = :id";
         $stmt = $pdo->prepare($sql);
         $stmt->execute(['id' => $id]);
-        $message = "Produto removido com sucesso!"; $message_type = "success";
+
+        $message = "Produto removido com sucesso!";
+        $message_type = "success";
+
     } catch (PDOException $e) {
-        $message = "Erro ao remover produto: " . $e->getMessage(); $message_type = "error";
+        // Verificamos se o código do erro é '23503' (Foreign Key Violation)
+        if ($e->getCode() === '23503') {
+            // É uma violação de chave estrangeira. Exibimos a mensagem amigável.
+            // O erro DETAIL "fk_pedidos_itens_produto" confirma isso.
+            $message = "Não é possível excluir um produto que está associado a um ou mais pedidos. Considere desativa-lo por completo.";
+            $message_type = "error";
+        } else {
+            // Se for qualquer outro erro de banco de dados, exibe a mensagem técnica.
+            $message = "Erro ao remover produto: " . $e->getMessage();
+            $message_type = "error";
+        }
     }
     $_SESSION['flash_message'] = $message;
     $_SESSION['flash_type'] = $message_type;
@@ -207,8 +245,10 @@ if (isset($_GET['edit_produto'])) {
 
 // --- LEITURA DE DADOS PARA EXIBIÇÃO ---
 try {
+    // AJUSTE: Buscar a coluna 'is_lancamento'
     $stmt_produtos = $pdo->query("
-        SELECT p.id, p.nome, p.preco, p.estoque, p.imagem_url, p.ativo, p.destaque, p.mais_vendido, m.nome AS marca_nome
+        SELECT p.id, p.nome, p.preco, p.estoque, p.imagem_url, p.ativo,
+               p.destaque, p.mais_vendido, p.is_lancamento, m.nome AS marca_nome
         FROM produtos p
         LEFT JOIN marcas m ON p.marca_id = m.id
         ORDER BY m.nome ASC, p.nome ASC
@@ -256,6 +296,8 @@ $current_page = basename($_SERVER['PHP_SELF']);
             --warning-bg: rgba(255, 193, 7, 0.2); --warning-text: #ffeeba;
             --danger-color: #e74c3c; --sidebar-width: 240px; --border-radius: 8px;
             --box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4);
+            /* NOVO: Cor para Lançamento */
+            --info-color: #5bc0de;
         }
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: 'Poppins', sans-serif; background-color: var(--background-color); color: var(--text-color); display: flex; min-height: 100vh; overflow-x: hidden; }
@@ -327,6 +369,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
         .list-container .actions a.delete:hover { color: #c0392b; }
         .status-ativo { color: #82e0aa; font-weight: bold; }
         .status-inativo { color: var(--light-text-color); }
+        .status-lancamento { color: var(--info-color); font-weight: bold; } /* NOVO */
         .list-container td .svg-preview { width: 24px; height: 24px; }
         .list-container td .svg-preview svg { width: 100%; height: 100%; fill: var(--light-text-color); }
         /* Estilo para preview de mídia */
@@ -487,6 +530,11 @@ $current_page = basename($_SERVER['PHP_SELF']);
                                         <?php echo ($is_editing_produto && !empty($edit_produto['mais_vendido'])) ? 'checked' : ''; ?>>
                                    <label for="mais_vendido">Mais Vendido (Homepage)</label>
                                 </div>
+                                <div class="form-group-check">
+                                   <input type="checkbox" id="is_lancamento" name="is_lancamento" value="1"
+                                        <?php echo ($is_editing_produto && !empty($edit_produto['is_lancamento'])) ? 'checked' : ''; ?>>
+                                   <label for="is_lancamento">Lançamento (Tag "Lançamento!")</label>
+                                </div>
                             </div>
 
                             <button type="submit" name="salvar_produto" class="<?php echo $is_editing_produto ? 'update' : ''; ?>" style="margin-top: 1.5rem;">
@@ -509,7 +557,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
                                     <div class="form-group">
                                         <label for="tipo">Tipo</label>
                                         <select name="tipo" id="tipo" required>
-                                            <option value="imagem">Imagem</option>
+                                            <option value="imagem">Imagem (proporção da imagem deve ser: 600px x 600px)</option>
                                             <option value="video">Vídeo (Vimeo URL)</option>
                                         </select>
                                     </div>
@@ -567,7 +615,9 @@ $current_page = basename($_SERVER['PHP_SELF']);
                     </div>
                     <?php endif; ?>
                 </div>
-            </div> <div class="tab-pane" id="tab-lista">
+            </div>
+
+            <div class="tab-pane" id="tab-lista">
                 <div class="crud-section" id="section-lista-produtos">
                     <h3>Lista de Produtos</h3>
                     <?php
@@ -593,8 +643,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
                                                 <th>Preço</th>
                                                 <th>Estoque</th>
                                                 <th>Imagem (Capa)</th>
-                                                <th>Homepage?</th>
-                                                <th class="actions">Ações</th>
+                                                <th>Flags</th> <th class="actions">Ações</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -619,14 +668,16 @@ $current_page = basename($_SERVER['PHP_SELF']);
                                                         (sem imagem)
                                                     <?php endif; ?>
                                                 </td>
-                                                <td data-label="Homepage?">
+                                                <td data-label="Flags"> <?php if ($produto['is_lancamento']): ?>
+                                                        <span class="status-lancamento" style="font-size: 0.9em; display: block;">Lançamento</span>
+                                                    <?php endif; ?>
                                                     <?php if ($produto['destaque']): ?>
                                                         <span class="status-ativo" style="font-size: 0.9em; display: block;">Destaque</span>
                                                     <?php endif; ?>
                                                     <?php if ($produto['mais_vendido']): ?>
                                                         <span class="status-ativo" style="font-size: 0.9em; display: block;">Mais Vendido</span>
                                                     <?php endif; ?>
-                                                    <?php if (!$produto['destaque'] && !$produto['mais_vendido']): ?>
+                                                    <?php if (!$produto['destaque'] && !$produto['mais_vendido'] && !$produto['is_lancamento']): ?>
                                                         <span class="status-inativo" style="font-weight: 400;">Nenhum</span>
                                                     <?php endif; ?>
                                                 </td>
@@ -641,7 +692,9 @@ $current_page = basename($_SERVER['PHP_SELF']);
                     endif; // Fim do if (empty($all_produtos))
                     ?>
                 </div>
-            </div> <div class="tab-pane" id="tab-marcas">
+            </div>
+
+            <div class="tab-pane" id="tab-marcas">
                 <div class="crud-section" id="section-marcas">
                     <h3>Gerenciar Marcas</h3>
                     <div class="form-container">
@@ -688,113 +741,121 @@ $current_page = basename($_SERVER['PHP_SELF']);
                         </table>
                     </div>
                 </div>
-            </div> </div> </main>
+            </div>
+        </div>
+    </main>
 
-    <script>
-        // --- JavaScript para Partículas ---
-        particlesJS('particles-js', {"particles":{"number":{"value":60,"density":{"enable":true,"value_area":800}},"color":{"value":"#4a69bd"},"shape":{"type":"circle"},"opacity":{"value":0.4,"random":false},"size":{"value":3,"random":true},"line_linked":{"enable":true,"distance":150,"color":"#ffffff","opacity":0.1,"width":1},"move":{"enable":true,"speed":1.5,"direction":"none","random":false,"straight":false,"out_mode":"out","bounce":false}},"interactivity":{"detect_on":"canvas","events":{"onhover":{"enable":true,"mode":"repulse"},"onclick":{"enable":true,"mode":"push"},"resize":true}},"retina_detect":true});
+<script>
+    // --- JavaScript para Partículas ---
+    // MANTIDO: Inicializa a biblioteca particlesJS para o fundo animado
+    particlesJS('particles-js', {"particles":{"number":{"value":60,"density":{"enable":true,"value_area":800}},"color":{"value":"#4a69bd"},"shape":{"type":"circle"},"opacity":{"value":0.4,"random":false},"size":{"value":3,"random":true},"line_linked":{"enable":true,"distance":150,"color":"#ffffff","opacity":0.1,"width":1},"move":{"enable":true,"speed":1.5,"direction":"none","random":false,"straight":false,"out_mode":"out","bounce":false}},"interactivity":{"detect_on":"canvas","events":{"onhover":{"enable":true,"mode":"repulse"},"onclick":{"enable":true,"mode":"push"},"resize":true}},"retina_detect":true});
 
-        // --- JavaScript Específico da Página ---
-        document.addEventListener('DOMContentLoaded', () => {
-             // --- Lógica de Menu e Perfil REMOVIDA (Assumindo estar em admin_sidebar.php) ---
+    // --- JavaScript Específico da Página ---
+    document.addEventListener('DOMContentLoaded', () => {
+        // A Lógica de Menu e Perfil foi removida, pois está no admin_sidebar.php
 
-             // --- Lógica das ABAS (TABS) ---
-             const tabButtons = document.querySelectorAll('.tab-navigation .tab-button');
-             const tabPanes = document.querySelectorAll('.tab-content-wrapper .tab-pane');
+        // --- Lógica das ABAS (TABS) ---
+        const tabButtons = document.querySelectorAll('.tab-navigation .tab-button');
+        const tabPanes = document.querySelectorAll('.tab-content-wrapper .tab-pane');
 
-             tabButtons.forEach(button => {
-                button.addEventListener('click', (e) => {
-                    e.preventDefault();
+        tabButtons.forEach(button => {
+            button.addEventListener('click', (e) => {
+                e.preventDefault();
+                tabButtons.forEach(btn => btn.classList.remove('active'));
+                tabPanes.forEach(pane => pane.classList.remove('active'));
+
+                button.classList.add('active');
+                const targetPaneId = button.getAttribute('data-tab-target');
+                const targetPane = document.querySelector(targetPaneId);
+                if (targetPane) {
+                    targetPane.classList.add('active');
+                }
+
+                // Limpa a query string (se houver) e define o hash da aba
+                const newUrl = window.location.pathname + targetPaneId; // Ex: produtos.php#tab-marcas
+                history.pushState(null, null, newUrl);
+            });
+        });
+
+        // --- Lógica para Ancoragem e Abas ---
+        const urlParams = new URLSearchParams(window.location.search);
+        const urlHash = window.location.hash;
+
+        function activateTabFromHash(hash) {
+            let targetPane = null;
+            let elementToScroll = null;
+
+            if (hash.startsWith('#tab-')) {
+                targetPane = document.querySelector(hash);
+                elementToScroll = targetPane;
+            } else if (hash) {
+                const targetElement = document.querySelector(hash);
+                if (targetElement) {
+                    targetPane = targetElement.closest('.tab-pane');
+                    elementToScroll = targetElement;
+                }
+            }
+
+            if (targetPane) {
+                const targetTabButton = document.querySelector(`.tab-button[data-tab-target="#${targetPane.id}"]`);
+                if (targetTabButton && !targetTabButton.classList.contains('active')) {
                     tabButtons.forEach(btn => btn.classList.remove('active'));
                     tabPanes.forEach(pane => pane.classList.remove('active'));
-
-                    button.classList.add('active');
-                    const targetPaneId = button.getAttribute('data-tab-target');
-                    const targetPane = document.querySelector(targetPaneId);
-                    if (targetPane) {
-                        targetPane.classList.add('active');
+                    targetTabButton.classList.add('active');
+                    targetPane.classList.add('active');
+                }
+            } else {
+                // Ativa a aba "Produtos" (form) se edit_produto estiver na URL
+                if (urlParams.has('edit_produto')) {
+                     const tabBtn = document.querySelector('.tab-button[data-tab-target="#tab-produtos"]');
+                     if(tabBtn) tabBtn.click();
+                     elementToScroll = document.querySelector('#section-produtos'); // Define o scroll para o form
+                }
+                // Ativa a aba "Marcas" se edit_marca estiver na URL
+                else if (urlParams.has('edit_marca')) {
+                    const tabBtn = document.querySelector('.tab-button[data-tab-target="#tab-marcas"]');
+                    if(tabBtn) tabBtn.click();
+                    elementToScroll = document.querySelector('#section-marcas');
+                }
+                // Ativa a aba "Lista" se deletou um produto
+                else if (urlHash === '#tab-lista') {
+                    const tabBtn = document.querySelector('.tab-button[data-tab-target="#tab-lista"]');
+                    if(tabBtn) tabBtn.click();
+                    elementToScroll = document.querySelector('#tab-lista');
+                }
+                 // Ativa a aba "Marcas" se salvou ou deletou marca
+                else if (urlHash === '#tab-marcas') {
+                    const tabBtn = document.querySelector('.tab-button[data-tab-target="#tab-marcas"]');
+                    if(tabBtn) tabBtn.click();
+                    elementToScroll = document.querySelector('#section-marcas');
+                }
+                // Padrão: Ativa a primeira aba
+                else {
+                    const firstTabButton = document.querySelector('.tab-navigation .tab-button:first-child');
+                    const firstPane = document.querySelector('.tab-content-wrapper .tab-pane:first-child');
+                    if (firstTabButton && firstPane && !document.querySelector('.tab-button.active')) {
+                        firstTabButton.classList.add('active');
+                        firstPane.classList.add('active');
                     }
+                }
+            }
 
-                    // Limpa a query string (se houver) e define o hash da aba
-                    const newUrl = window.location.pathname + targetPaneId; // Ex: produtos.php#tab-marcas
-                    history.pushState(null, null, newUrl);
-                });
-             });
+            // Rola para a seção específica
+            if (elementToScroll) {
+                setTimeout(() => {
+                    // Tenta rolar para o primeiro h3, h4 ou o próprio elemento
+                    const headerElement = elementToScroll.querySelector('h3') || elementToScroll.querySelector('h4') || elementToScroll;
+                    if(headerElement) {
+                         headerElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                }, 150);
+            }
+        }
 
-             // --- Lógica para Ancoragem e Abas ---
-             const urlParams = new URLSearchParams(window.location.search);
-             const urlHash = window.location.hash;
+        // Ativa a aba correta no carregamento da página
+        activateTabFromHash(urlHash);
 
-             function activateTabFromHash(hash) {
-                 let targetPane = null;
-                 let elementToScroll = null;
-
-                 if (hash.startsWith('#tab-')) {
-                     targetPane = document.querySelector(hash);
-                     elementToScroll = targetPane;
-                 } else if (hash) {
-                     const targetElement = document.querySelector(hash);
-                     if (targetElement) {
-                         targetPane = targetElement.closest('.tab-pane');
-                         elementToScroll = targetElement;
-                     }
-                 }
-
-                 if (targetPane) {
-                     const targetTabButton = document.querySelector(`.tab-button[data-tab-target="#${targetPane.id}"]`);
-                     if (targetTabButton && !targetTabButton.classList.contains('active')) {
-                         tabButtons.forEach(btn => btn.classList.remove('active'));
-                         tabPanes.forEach(pane => pane.classList.remove('active'));
-                         targetTabButton.classList.add('active');
-                         targetPane.classList.add('active');
-                     }
-                 } else {
-                      // Ativa a aba "Produtos" (form) se edit_produto estiver na URL
-                      if (urlParams.has('edit_produto')) {
-                           document.querySelector('.tab-button[data-tab-target="#tab-produtos"]').click();
-                           elementToScroll = document.querySelector('#section-produtos'); // Define o scroll para o form
-                      }
-                      // Ativa a aba "Marcas" se edit_marca estiver na URL
-                      else if (urlParams.has('edit_marca')) {
-                           document.querySelector('.tab-button[data-tab-target="#tab-marcas"]').click();
-                           elementToScroll = document.querySelector('#section-marcas');
-                      }
-                      // Ativa a aba "Lista" se deletou um produto
-                      else if (urlParams.has('deleted')) {
-                           document.querySelector('.tab-button[data-tab-target="#tab-lista"]').click();
-                           elementToScroll = document.querySelector('#tab-lista');
-                      }
-                       // Ativa a aba "Marcas" se salvou ou deletou marca
-                      else if (urlParams.has('marca_saved') || urlParams.has('marca_deleted')) {
-                           document.querySelector('.tab-button[data-tab-target="#tab-marcas"]').click();
-                           elementToScroll = document.querySelector('#section-marcas');
-                      }
-                      // Padrão: Ativa a primeira aba
-                      else {
-                           const firstTabButton = document.querySelector('.tab-navigation .tab-button:first-child');
-                           const firstPane = document.querySelector('.tab-content-wrapper .tab-pane:first-child');
-                           if (firstTabButton && firstPane && !document.querySelector('.tab-button.active')) {
-                                firstTabButton.classList.add('active');
-                                firstPane.classList.add('active');
-                           }
-                      }
-                 }
-
-                 // Rola para a seção específica
-                 if (elementToScroll) {
-                     setTimeout(() => {
-                         const headerElement = elementToScroll.querySelector('h3') || elementToScroll.querySelector('h4') || elementToScroll;
-                         if(headerElement) {
-                            headerElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                         }
-                     }, 150);
-                 }
-             }
-
-             // Ativa a aba correta no carregamento da página
-             activateTabFromHash(urlHash);
-
-        });
-    </script>
+    });
+</script>
 </body>
 </html>

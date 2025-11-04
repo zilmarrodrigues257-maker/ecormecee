@@ -1,46 +1,52 @@
 <?php
-// ---------------------------------------------
-// ARQUIVO DE CONEXÃO COM POSTGRESQL (config/db.php)
-// ---------------------------------------------
+// config/db.php
 
-// --- Configurações do Banco de Dados ---
-$host = '127.0.0.1'; // ou 'localhost'
-$port = '5432';      // Porta padrão do PostgreSQL
-$db   = 'e-commerce-jota'; // O nome do banco que você criou (ou vai criar)
-$user = 'postgres';    // O usuário padrão do PostgreSQL
-$pass = 'Lucas8536@'; // !! Coloque a senha que você ACABOU de definir !!
+$host = getenv('DB_HOST') ?: 'localhost';
+$db   = getenv('DB_NAME') ?: 'e_commerce_jota';
+$user = getenv('DB_USER') ?: 'postgres';
+$pass = getenv('DB_PASS') ?: 'sua_senha_local';
+$charset = 'utf8';
 
-// --- Fim das Configurações ---
+$dsn = "pgsql:host=$host;dbname=$db;sslmode=require;options='-c search_path=public'";
 
+// Se estiver em um ambiente local ou Render configurado via DATABASE_URL
+if (getenv('DATABASE_URL')) {
+    $url = parse_url(getenv('DATABASE_URL'));
+    $host = $url['host'];
+    $db = substr($url['path'], 1);
+    $user = $url['user'];
+    $pass = $url['pass'];
 
-// DSN (Data Source Name) - A "string de conexão"
-// Note que usamos "pgsql:" em vez de "mysql:"
-$dsn = "pgsql:host=$host;port=$port;dbname=$db";
+    // Configuração específica para Render/PostgreSQL
+    $dsn = "pgsql:host=$host;dbname=$db;user=$user;password=$pass;sslmode=require";
+}
 
-// Opções do PDO
 $options = [
-    PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION, // Lança exceções em caso de erros
-    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,       // Retorna resultados como array associativo
-    PDO::ATTR_EMULATE_PREPARES   => false,                  // Usa "prepared statements" reais
+    PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    PDO::ATTR_EMULATE_PREPARES   => false,
 ];
 
-// Bloco try...catch para tentar a conexão
 try {
+    $pdo = new PDO($dsn, $user, $pass, $options);
 
-     // Cria a instância do PDO
-     $pdo = new PDO($dsn, $user, $pass, $options);
-
-     // Se chegou até aqui, a conexão foi bem-sucedida!
-     // A variável $pdo está pronta para ser usada no restante do seu projeto.
+    // --- EXECUÇÃO DA MIGRAÇÃO (PLUG AND PLAY) ---
+    require_once 'migrations.php';
+    runMigrations($pdo);
+    // --- FIM DA EXECUÇÃO DA MIGRAÇÃO ---
 
 } catch (\PDOException $e) {
+    // Tenta conectar sem o 'sslmode=require' (pode ser útil para ambientes de teste locais)
+    try {
+        $dsn_no_ssl = "pgsql:host=$host;dbname=$db;user=$user;password=$pass";
+        $pdo = new PDO($dsn_no_ssl, $user, $pass, $options);
 
-     // Se houver um erro na conexão, ele será capturado aqui
-     echo "Falha na conexão com o banco de dados PostgreSQL: <br><br>";
-     // Exibe a mensagem de erro detalhada
-     throw new \PDOException($e->getMessage(), (int)$e->getCode());
+        // Se a conexão for bem-sucedida sem SSL, ainda tenta a migração
+        require_once 'migrations.php';
+        runMigrations($pdo);
 
-     // Você pode descomentar a linha abaixo em produção para uma msg mais amigável
-     // die("Erro: Não foi possível conectar ao banco de dados. Tente mais tarde.");
+    } catch (\PDOException $e) {
+        // Erro fatal de conexão ou migração
+        throw new \PDOException("Erro ao conectar ou inicializar DB: " . $e->getMessage(), (int)$e->getCode());
+    }
 }
-?>
