@@ -1,24 +1,39 @@
 <?php
 // config/db.php
 
+// --- VARIÁVEIS DE CONEXÃO ---
 $host = getenv('DB_HOST') ?: 'localhost';
-$db   = getenv('DB_NAME') ?: 'e_commerce_jota';
+$port = getenv('DB_PORT') ?: '5432';
+$db   = getenv('DB_NAME') ?: 'e-commerce-teste';
 $user = getenv('DB_USER') ?: 'postgres';
-$pass = getenv('DB_PASS') ?: 'sua_senha_local';
+$pass = getenv('DB_PASS') ?: 'Lucas8536@';
+
 $charset = 'utf8';
+$ssl_mode = '';
+$options_dsn = "options='-c search_path=public'";
 
-$dsn = "pgsql:host=$host;dbname=$db;sslmode=require;options='-c search_path=public'";
-
-// Se estiver em um ambiente local ou Render configurado via DATABASE_URL
+// Se estiver em um ambiente Render/Heroku configurado via DATABASE_URL
 if (getenv('DATABASE_URL')) {
-    $url = parse_url(getenv('DATABASE_URL'));
+    $database_url = getenv('DATABASE_URL');
+    $url = parse_url($database_url);
+
     $host = $url['host'];
-    $db = substr($url['path'], 1);
+    $port = $url['port'] ?? '5432';
+    $db = ltrim($url['path'], '/');
     $user = $url['user'];
     $pass = $url['pass'];
 
-    // Configuração específica para Render/PostgreSQL
-    $dsn = "pgsql:host=$host;dbname=$db;user=$user;password=$pass;sslmode=require";
+    $ssl_mode = 'sslmode=require';
+    $options_dsn = '';
+}
+
+// -- STRING DE CONEXÃO PDO UNIFICADA --
+$dsn = "pgsql:host=$host;port=$port;dbname=$db";
+if (!empty($ssl_mode)) {
+    $dsn .= ";$ssl_mode";
+}
+if (!empty($options_dsn)) {
+    $dsn .= ";$options_dsn";
 }
 
 $options = [
@@ -30,23 +45,29 @@ $options = [
 try {
     $pdo = new PDO($dsn, $user, $pass, $options);
 
-    // --- EXECUÇÃO DA MIGRAÇÃO (PLUG AND PLAY) ---
+    // 1. EXECUÇÃO DA MIGRAÇÃO (Criação de Tabelas e Inserção de Dados Iniciais)
     require_once 'migrations.php';
+    // Basta chamar runMigrations, que agora é responsável por todo o setup.
     runMigrations($pdo);
-    // --- FIM DA EXECUÇÃO DA MIGRAÇÃO ---
 
 } catch (\PDOException $e) {
-    // Tenta conectar sem o 'sslmode=require' (pode ser útil para ambientes de teste locais)
-    try {
-        $dsn_no_ssl = "pgsql:host=$host;dbname=$db;user=$user;password=$pass";
-        $pdo = new PDO($dsn_no_ssl, $user, $pass, $options);
+    // --- LÓGICA DE FALLBACK SEM SSL (Para corrigir o erro 08006 local) ---
+    // A lógica de fallback também deve chamar APENAS a migração.
+    if (getenv('DATABASE_URL') === false && (strpos($e->getMessage(), 'SSL') !== false || strpos($e->getMessage(), 'require') !== false)) {
+        try {
+            $dsn_no_ssl = "pgsql:host=$host;port=$port;dbname=$db;user=$user;password=$pass";
+            $pdo = new PDO($dsn_no_ssl, $user, $pass, $options);
 
-        // Se a conexão for bem-sucedida sem SSL, ainda tenta a migração
-        require_once 'migrations.php';
-        runMigrations($pdo);
+            // Tenta a migração novamente
+            require_once 'migrations.php';
+            runMigrations($pdo);
 
-    } catch (\PDOException $e) {
-        // Erro fatal de conexão ou migração
-        throw new \PDOException("Erro ao conectar ou inicializar DB: " . $e->getMessage(), (int)$e->getCode());
+        } catch (\PDOException $e_no_ssl) {
+            // Erro fatal de conexão ou migração
+            throw new \PDOException("Erro fatal ao conectar ou inicializar DB (Local): " . $e_no_ssl->getMessage(), (int)$e_no_ssl->getCode());
+        }
+    } else {
+        // Erro fatal geral
+        throw new \PDOException("Erro fatal ao conectar ou inicializar DB: " . $e->getMessage(), (int)$e->getCode());
     }
 }

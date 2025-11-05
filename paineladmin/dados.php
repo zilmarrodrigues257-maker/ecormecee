@@ -58,7 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['salvar_modo_seguranca'
     $novo_modo = $_POST['checkout_security_mode'] === 'black' ? 'black' : 'white';
 
     try {
-        $sql_update_mode = "UPDATE config_api SET valor = :valor, atualizado_em = NOW() WHERE chave = 'checkout_security_mode'";
+        $sql_update_mode = "UPDATE config_site SET valor = :valor, atualizado_em = NOW() WHERE chave = 'checkout_security_mode'";
         $stmt_update = $pdo->prepare($sql_update_mode);
         $stmt_update->execute([':valor' => $novo_modo]);
 
