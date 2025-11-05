@@ -15,16 +15,14 @@ function runMigrations(PDO $pdo): bool {
 
     // Senha de teste em texto simples
     $admin_senha_plaintext = 'admin123';
-    // Gera o hash seguro no momento da execução (ISSO CORRIGE O LOGIN)
+    // Gera o hash seguro no momento da execução
     $admin_hash = password_hash($admin_senha_plaintext, PASSWORD_DEFAULT);
 
     $admin_email = 'admin@teste.com';
     $admin_nome = 'Administrador Teste';
-
     $cliente_email = 'cliente@teste.com';
     $cliente_nome = 'Cliente Teste';
 
-    // IDs Fictícios (Ajuste se o seeding usar IDs maiores)
     $admin_user_id = 1;
     $cliente_user_id = 2;
     $produto_id = 1;
@@ -36,15 +34,14 @@ function runMigrations(PDO $pdo): bool {
     try {
         $stmt = $pdo->query("SELECT 1 FROM public.config_api LIMIT 1;");
         if ($stmt->fetchColumn()) {
-            // Se encontrou dados, as tabelas já existem e estão populadas.
             return true;
         }
     } catch (PDOException $e) {
-        // 42P01 significa 'tabela não existe', então continuamos...
         if (strpos($e->getMessage(), '42P01') === false) {
              error_log("Erro crítico de conexão/permissão ao verificar migração: " . $e->getMessage());
              return false;
         }
+        // 42P01 = Tabela não existe, continuar...
     }
 
     error_log("Iniciando Migração do Banco de Dados (Esquema + Dados Iniciais)...");
@@ -64,7 +61,10 @@ function runMigrations(PDO $pdo): bool {
         "CREATE SEQUENCE public.categorias_id_seq AS integer START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;",
         "CREATE TABLE public.config_api (id integer NOT NULL, chave character varying(100) NOT NULL, valor text, descricao character varying(255), atualizado_em timestamp without time zone DEFAULT CURRENT_TIMESTAMP);",
         "CREATE SEQUENCE public.config_api_id_seq AS integer START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;",
-        "CREATE TABLE public.config_site (id integer NOT NULL, chave character varying(50) NOT NULL, valor character varying(255) NOT NULL, descricao character varying(255), tipo_input character varying(20) DEFAULT 'text'::character varying, atualizado_em timestamp without time zone DEFAULT CURRENT_TIMESTAMP);",
+
+        // CORREÇÃO: Removida a coluna 'atualizado_em' de config_site para bater com o pg_dump
+        "CREATE TABLE public.config_site (id integer NOT NULL, chave character varying(50) NOT NULL, valor character varying(255) NOT NULL, descricao character varying(255), tipo_input character varying(20) DEFAULT 'text'::character varying);",
+
         "CREATE SEQUENCE public.config_site_id_seq AS integer START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;",
         "CREATE TABLE public.enderecos (id integer NOT NULL, usuario_id integer NOT NULL, nome_endereco character varying(100) NOT NULL, cep character varying(9) NOT NULL, endereco character varying(255) NOT NULL, numero character varying(20) NOT NULL, complemento character varying(100), bairro character varying(100) NOT NULL, cidade character varying(100) NOT NULL, estado character varying(2) NOT NULL, destinatario character varying(255) NOT NULL, is_principal boolean DEFAULT false);",
         "CREATE SEQUENCE public.enderecos_id_seq AS integer START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;",
@@ -237,11 +237,12 @@ function runMigrations(PDO $pdo): bool {
 
     $seeding_commands = [
         // --- 1. DADOS ESSENCIAIS (Ticket Status) ---
+        // (Baseado no seu pg_dump, ID 4 é FECHADO)
         "INSERT INTO public.ticket_status (id, nome, cor_badge) VALUES
-            (1, 'ABERTO', '#28a745'),
-            (2, 'PENDENTE', '#ffc107'),
-            (3, 'AGUARDANDO RESPOSTA', '#007bff'),
-            (4, 'FECHADO', '#dc3545');",
+            (1, 'ABERTO', '#007bff'),
+            (2, 'EM_ATENDIMENTO', '#ffc107'),
+            (3, 'AGUARDANDO_CLIENTE', '#17a2b8'),
+            (4, 'FECHADO', '#28a745');",
         "SELECT pg_catalog.setval('public.ticket_status_id_seq', 4, true);",
 
         // --- 2. FORMAS DE PAGAMENTO (formas_pagamento) ---
@@ -252,12 +253,12 @@ function runMigrations(PDO $pdo): bool {
         "SELECT pg_catalog.setval('public.formas_pagamento_id_seq', 3, true);",
 
         // --- 3. ÍCONES DE RODAPÉ (footer_icons) ---
+        // (Mínimo para o site funcionar, baseado no seu dump)
         "INSERT INTO public.footer_icons (id, imagem_url, alt_text, link_url, coluna, ordem, ativo) VALUES
             (1, 'https://images.tcdn.com.br/commerce/assets/store/img/icons/formas_pagamento/pag_peqpagseguro.png?159921daf935e21676f8704202a2238a', 'pagamento a prazo', '#', 'pagamento_prazo', 0, TRUE),
             (2, 'https://images.tcdn.com.br/commerce/assets/store/img/icons/formas_pagamento/pag_peqpix.png?159921daf935e21676f8704202a2238a', 'pagamento a vista', '#', 'pagamento_vista', 0, TRUE),
-            (3, 'https://images.tcdn.com.br/commerce/assets/store/img/icons/formas_pagamento/pag_peqboletotraycheckout.png?159921daf935e21676f8704202a2238a', 'pagamento a vista', '#', 'pagamento_vista', 2, TRUE),
-            (4, 'https://images.tcdn.com.br/files/952861/themes/39/img/google.png?cae1d6ee3cef17111dedf3566303d45f', 'Compra segura', 'https://transparencyreport.google.com/safe-browsing/search?url=https:%2F%2Fwww.madrugashop.com', 'seguranca', 0, TRUE),
-            (5, 'https://images.tcdn.com.br/commerce/assets/store/img/selo_lojaprotegida.gif?159921daf935e21676f8704202a2238a', 'Compra segura', 'https://www.lojaprotegida.com.br/', 'seguranca', 2, TRUE);",
+            (4, 'https://images.tcdn.com.br/files/952861/themes/39/img/google.png?cae1d6ee3cef17111dedf3566303d45f', 'Compra segura', '#', 'seguranca', 0, TRUE),
+            (5, 'https://images.tcdn.com.br/commerce/assets/store/img/selo_lojaprotegida.gif?159921daf935e21676f8704202a2238a', 'Compra segura', '#', 'seguranca', 2, TRUE);",
         "SELECT pg_catalog.setval('public.footer_icons_id_seq', 5, true);",
 
         // --- 4. PRODUTOS, CATEGORIAS E BANNERS (Mínimos) ---
@@ -284,23 +285,27 @@ function runMigrations(PDO $pdo): bool {
          VALUES (1, {$cliente_user_id}, 1, 'Dúvida', 'Problema com as Configurações Iniciais', 'Este é um ticket de teste aberto por um cliente. O administrador pode visualizar e responder.');",
         "SELECT pg_catalog.setval('public.tickets_id_seq', 1, true);",
 
-        // --- 6. CONFIGURAÇÃO DE CONTROLE (config_api) - INCLUI CHAVES DE API E PAGAMENTO ---
+        // --- 6. CONFIGURAÇÃO DE CONTROLE (config_api) ---
+        // CORREÇÃO: Usando chaves minúsculas (lowercase) e valores corretos ('pixup') para bater com o pg_dump e o create_payment.php
         "INSERT INTO public.config_api (id, chave, valor, descricao) VALUES
-            (1, 'MAILGUN_API_KEY', 'SUA_CHAVE_AQUI', 'Chave de API Mailgun'),
-            (2, 'checkout_security_mode', 'white', 'Modo de segurança do checkout (white, black) - Cópia para compatibilidade com API'),
-            (3, 'PIXUP_API_URL', 'https://api.pixupbr.com', 'URL Base da API PixUp'),
-            (4, 'PIXUP_CLIENT_ID', 'ID_DE_TESTE_AQUI', 'Client ID para autenticação PixUp'),
-            (5, 'PIXUP_CLIENT_SECRET', 'SECRET_DE_TESTE_AQUI', 'Client Secret para autenticação PixUp'),
-            (6, 'ZEROONE_API_KEY', 'SUA_CHAVE_AQUI', 'Chave de API ZeroOne (Exemplo)'),
-            (7, 'PAYMENT_GATEWAY_DEFAULT', 'pixup', 'Gateway de Pagamento padrão'), -- CORREÇÃO: Alterado de 'PIXUP' para 'pixup' (minúsculo)
-            (8, 'SHIPPING_CALC_API_KEY', 'SUA_CHAVE_AQUI', 'Chave de API para cálculo de frete (Correios/outros)');",
+            (1, 'pixup_client_id', 'ID_DE_TESTE_AQUI', 'Client ID da API PixUp'),
+            (2, 'pixup_client_secret', 'SECRET_DE_TESTE_AQUI', 'Client Secret da API PixUp'),
+            (3, 'zeroone_api_token', 'TOKEN_API_ZEROONE_AQUI', 'Token de API do Zero One Pay (ZeroOnePay)'),
+            (4, 'zeroone_api_url', 'https://api.zeroonepay.com.br/api', 'Endpoint Base do Zero One Pay'),
+            (5, 'zeroone_offer_hash', 'uhnrsmsec6', 'Offer Hash (Oferta Padrão Zero One Pay)'),
+            (6, 'zeroone_product_hash', '7gftxtvjls', 'Product Hash (Produto Padrão Zero One Pay)'),
+            (7, 'checkout_gateway_ativo', 'pixup', 'Gateway de PIX ativo no checkout (pixup ou zeroone)'),
+            (8, 'checkout_security_mode', 'white', 'Modo de segurança do Checkout de Cartão (white = seguro/real, black = inseguro/demo)'),
+            (9, 'SITE_BASE_URL', 'http://localhost/e-commerce-jota/', 'URL Base do Site (ex: https://sua-loja.com/)'),
+            (10, 'MAILGUN_API_KEY', 'SUA_CHAVE_AQUI', 'Chave de API Mailgun');",
 
-        "SELECT pg_catalog.setval('public.config_api_id_seq', 8, true);",
+        "SELECT pg_catalog.setval('public.config_api_id_seq', 10, true);",
 
-        // --- 7. CONFIGURAÇÃO DO SITE (config_site) - AGORA COM 'ATUALIZADO_EM' ---
-        "INSERT INTO public.config_site (id, chave, valor, descricao, tipo_input, atualizado_em) VALUES
-            (1, 'checkout_security_mode', 'white', 'Modo de segurança do checkout (white, black) - Principal', 'text', CURRENT_TIMESTAMP),
-            (2, 'site_logo_url', 'assets/img/logo.png', 'URL do Logo Principal', 'text', CURRENT_TIMESTAMP);",
+        // --- 7. CONFIGURAÇÃO DO SITE (config_site) ---
+        // CORREÇÃO: Removida a coluna 'atualizado_em' do INSERT
+        "INSERT INTO public.config_site (id, chave, valor, descricao, tipo_input) VALUES
+            (1, 'logo_url', 'assets/img/logo.png', 'URL do Logo Principal', 'text'),
+            (2, 'site_base_url', 'http://localhost/e-commerce-jota/', 'URL base completa do site (com a barra no final)', 'text');",
 
         "SELECT pg_catalog.setval('public.config_site_id_seq', 2, true);"
     ];
@@ -324,7 +329,7 @@ function runMigrations(PDO $pdo): bool {
         }
 
         // 3. Insere os Dados Iniciais (Seeding)
-        // Insere Usuários (Admin e Cliente) usando prepared statements para o hash de senha
+        // Insere Usuários (Admin e Cliente)
         $stmt_admin = $pdo->prepare("INSERT INTO public.usuarios (id, nome, email, senha, tipo, is_bloqueado) VALUES (?, ?, ?, ?, 'admin', FALSE);");
         $stmt_admin->execute([$admin_user_id, $admin_nome, $admin_email, $admin_hash]);
 
