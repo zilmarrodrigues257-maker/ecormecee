@@ -304,7 +304,7 @@ function runMigrations(PDO $pdo): bool {
         // --- 7. CONFIGURAÇÃO DO SITE (config_site) ---
         // CORREÇÃO: Removida a coluna 'atualizado_em' do INSERT
         "INSERT INTO public.config_site (id, chave, valor, descricao, tipo_input) VALUES
-            (1, 'logo_url', 'assets/img/logo.png', 'URL do Logo Principal', 'text'),
+            (1, 'logo_url', 'assets/img/logo-teste.png', 'URL do Logo Principal', 'text'),
             (2, 'site_base_url', 'http://localhost/e-commerce-jota/', 'URL base completa do site (com a barra no final)', 'text');",
 
         "SELECT pg_catalog.setval('public.config_site_id_seq', 2, true);"

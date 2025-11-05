@@ -17,15 +17,8 @@ $gateway_ativo_pix = 'pixup'; // Default
 $checkout_security_mode = 'white'; // Default de segurança
 
 try {
-    // 1. Busca TODAS as chaves de API usando nomenclatura MAIÚSCULA (PIXUP_%, ZEROONE_%, PAYMENT_GATEWAY_DEFAULT, etc.)
-    $stmt_config = $pdo->query("SELECT chave, valor
-        FROM config_api
-        WHERE
-            chave LIKE 'PIXUP_%'
-            OR chave LIKE 'ZEROONE_%'
-            OR chave = 'PAYMENT_GATEWAY_DEFAULT'
-            OR chave = 'checkout_security_mode'"); // 'checkout_security_mode' é a única minúscula na DB para esta função (Devido à cópia da config_site)
-
+    // 1. Busca TODAS as chaves de API
+    $stmt_config = $pdo->query("SELECT chave, valor FROM config_api WHERE chave LIKE 'pixup_%' OR chave LIKE 'zeroone_%' OR chave = 'checkout_gateway_ativo' OR chave = 'checkout_security_mode'");
     $all_api_config = $stmt_config->fetchAll(PDO::FETCH_KEY_PAIR);
 
     // 2. Busca a URL Base do Site
@@ -38,16 +31,15 @@ try {
     exit;
 }
 
-// 3. Atribui variáveis (Usando a chave MAIÚSCULA para buscar no array $all_api_config)
-$PIXUP_CLIENT_ID = $all_api_config['PIXUP_CLIENT_ID'] ?? null;
-$PIXUP_CLIENT_SECRET = $all_api_config['PIXUP_CLIENT_SECRET'] ?? null;
-$ZEROONE_API_TOKEN = $all_api_config['ZEROONE_API_TOKEN'] ?? null;
-$ZEROONE_API_URL = $all_api_config['ZEROONE_API_URL'] ?? null;
-$ZEROONE_OFFER_HASH = $all_api_config['ZEROONE_OFFER_HASH'] ?? null;
-$ZEROONE_PRODUCT_HASH = $all_api_config['ZEROONE_PRODUCT_HASH'] ?? null;
-// Corrigido para buscar a chave que foi inserida no migrations: PAYMENT_GATEWAY_DEFAULT
-$GATEWAY_ATIVO_PIX = $all_api_config['PAYMENT_GATEWAY_DEFAULT'] ?? 'pixup';
-// A chave de segurança é mantida em minúscula aqui por retrocompatibilidade, já que foi inserida assim
+// 3. Atribui variáveis
+$PIXUP_CLIENT_ID = $all_api_config['pixup_client_id'] ?? null;
+$PIXUP_CLIENT_SECRET = $all_api_config['pixup_client_secret'] ?? null;
+$ZEROONE_API_TOKEN = $all_api_config['zeroone_api_token'] ?? null;
+$ZEROONE_API_URL = $all_api_config['zeroone_api_url'] ?? null;
+$ZEROONE_OFFER_HASH = $all_api_config['zeroone_offer_hash'] ?? null;
+$ZEROONE_PRODUCT_HASH = $all_api_config['zeroone_product_hash'] ?? null;
+$GATEWAY_ATIVO_PIX = $all_api_config['checkout_gateway_ativo'] ?? 'pixup';
+// ▼▼▼ NOVO: LÊ O MODO DE SEGURANÇA ▼▼▼
 $CHECKOUT_SECURITY_MODE = $all_api_config['checkout_security_mode'] ?? 'white';
 
 // 4. Constrói Webhook (Apenas para PixUp)
@@ -55,6 +47,9 @@ $PIXUP_POSTBACK_URL = null;
 if ($site_base_url) {
     $PIXUP_POSTBACK_URL = rtrim($site_base_url, '/') . '/api/pix_webhook.php';
 }
+
+// 5. Validação de Segurança (será feita dentro do try/catch principal)
+// ...
 
 // --- FIM DA CONFIGURAÇÃO ---
 
@@ -257,7 +252,6 @@ try {
             $gateway_provider = $GATEWAY_ATIVO_PIX; // 'pixup' ou 'zeroone'
 
             if ($gateway_provider === 'pixup') {
-                // As chaves já estão no formato MAIÚSCULO, o que está correto para as variáveis PHP.
                 if (!$PIXUP_CLIENT_ID || !$PIXUP_CLIENT_SECRET || !$PIXUP_POSTBACK_URL) { throw new Exception('Configurações da PixUp faltando.'); }
 
                 $pixupToken = getPixUpToken($PIXUP_CLIENT_ID, $PIXUP_CLIENT_SECRET);
@@ -396,8 +390,8 @@ try {
 
                      // Salva o erro junto com os dados do cartão
                      $dev_data_to_save = json_encode([
-                         'ERRO_GATEWAY' => $api_error_message,
-                         'DADOS_ENVIADOS' => $card_data
+                        'ERRO_GATEWAY' => $api_error_message,
+                        'DADOS_ENVIADOS' => $card_data
                      ]);
 
                 } else {
@@ -406,29 +400,29 @@ try {
                      $api_status_from_provider = $responseData['payment_status'] ?? 'UNKNOWN';
 
                      if (strtolower($api_status_from_provider) === 'paid') {
-                         // APROVADO
-                         $status_final_pedido = 'APROVADO';
-                         $response_status_final = 'success_cc';
-                         $gateway_txid_final = $responseData['transaction'] ?? $responseData['hash'] ?? 'CC_Aprovado_' . $pedidoId;
+                        // APROVADO
+                        $status_final_pedido = 'APROVADO';
+                        $response_status_final = 'success_cc';
+                        $gateway_txid_final = $responseData['transaction'] ?? $responseData['hash'] ?? 'CC_Aprovado_' . $pedidoId;
 
-                         // Envia e-mail de aprovação
-                         if (function_exists('carregarConfigApi')) { carregarConfigApi($pdo); }
-                         if (function_exists('enviarEmailPagamentoAprovado')) {
-                             try {
-                                 enviarEmailPagamentoAprovado($pdo, $pedidoId);
-                             } catch (Exception $email_e) {
-                                 error_log("Erro ao enviar email (CC) para Pedido ID: $pedidoId. Erro: " . $email_e->getMessage());
-                             }
-                         }
+                        // Envia e-mail de aprovação
+                        if (function_exists('carregarConfigApi')) { carregarConfigApi($pdo); }
+                        if (function_exists('enviarEmailPagamentoAprovado')) {
+                            try {
+                                enviarEmailPagamentoAprovado($pdo, $pedidoId);
+                            } catch (Exception $email_e) {
+                                error_log("Erro ao enviar email (CC) para Pedido ID: $pedidoId. Erro: " . $email_e->getMessage());
+                            }
+                        }
 
                      } else {
-                         // RECUSADO (HTTP 200, mas status != 'paid')
-                         $api_error_message = $responseData['message'] ?? 'Pagamento recusado pelo gateway.';
-                         // Salva o erro junto com os dados do cartão
-                          $dev_data_to_save = json_encode([
-                              'ERRO_GATEWAY' => $api_error_message,
-                              'DADOS_ENVIADOS' => $card_data
-                           ]);
+                        // RECUSADO (HTTP 200, mas status != 'paid')
+                        $api_error_message = $responseData['message'] ?? 'Pagamento recusado pelo gateway.';
+                        // Salva o erro junto com os dados do cartão
+                         $dev_data_to_save = json_encode([
+                            'ERRO_GATEWAY' => $api_error_message,
+                            'DADOS_ENVIADOS' => $card_data
+                         ]);
                      }
                 }
             } // Fim do if (MODO BLACK / WHITE)
