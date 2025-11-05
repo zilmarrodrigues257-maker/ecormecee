@@ -116,7 +116,7 @@ if ($is_logged_in) {
             margin-bottom: 15px;
         }
         .empty-state p { margin: 0; font-size: 1.1em; }
-        .empty-state a { color: var(--green-accent); text-decoration: underline; font-weight: bold; }
+        .empty-state a { text-decoration: underline; font-weight: bold; }
         .general-error { color: var(--error-color); font-weight: bold; text-align: center; margin-bottom: 15px; }
 
         /* --- Tabela de Pedidos --- */

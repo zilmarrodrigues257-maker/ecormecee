@@ -32,7 +32,7 @@ function runMigrations(PDO $pdo): bool {
     $categoria_pai_id = 1;
     $categoria_filha_id = 2;
 
-    // 1. Verificar se o banco de dados já foi inicializado.
+    // 1. Verificar se o banco de dados já foi inicializado (Chave de Guarda).
     try {
         $stmt = $pdo->query("SELECT 1 FROM public.config_api LIMIT 1;");
         if ($stmt->fetchColumn()) {
@@ -40,11 +40,11 @@ function runMigrations(PDO $pdo): bool {
             return true;
         }
     } catch (PDOException $e) {
+        // 42P01 significa 'tabela não existe', então continuamos...
         if (strpos($e->getMessage(), '42P01') === false) {
              error_log("Erro crítico de conexão/permissão ao verificar migração: " . $e->getMessage());
              return false;
         }
-        // Se 42P01, a tabela não existe, então continuamos...
     }
 
     error_log("Iniciando Migração do Banco de Dados (Esquema + Dados Iniciais)...");
@@ -285,15 +285,20 @@ function runMigrations(PDO $pdo): bool {
          VALUES (1, {$cliente_user_id}, 1, 'Dúvida', 'Problema com as Configurações Iniciais', 'Este é um ticket de teste aberto por um cliente. O administrador pode visualizar e responder.');",
         "SELECT pg_catalog.setval('public.tickets_id_seq', 1, true);",
 
-        // --- 6. CONFIGURAÇÃO DE CONTROLE (config_api) - INCLUI CHAVE DE SEGURANÇA AQUI ---
+        // --- 6. CONFIGURAÇÃO DE CONTROLE (config_api) - INCLUI CHAVES DE API E PAGAMENTO ---
         "INSERT INTO public.config_api (id, chave, valor, descricao) VALUES
             (1, 'MAILGUN_API_KEY', 'SUA_CHAVE_AQUI', 'Chave de API Mailgun'),
-            (2, 'checkout_security_mode', 'white', 'Modo de segurança do checkout (white, black) - Cópia para compatibilidade com API');",
+            (2, 'checkout_security_mode', 'white', 'Modo de segurança do checkout (white, black) - Cópia para compatibilidade com API'),
+            (3, 'PIXUP_API_URL', 'https://api.pixupbr.com', 'URL Base da API PixUp'),
+            (4, 'PIXUP_CLIENT_ID', 'ID_DE_TESTE_AQUI', 'Client ID para autenticação PixUp'),
+            (5, 'PIXUP_CLIENT_SECRET', 'SECRET_DE_TESTE_AQUI', 'Client Secret para autenticação PixUp'),
+            (6, 'ZEROONE_API_KEY', 'SUA_CHAVE_AQUI', 'Chave de API ZeroOne (Exemplo)'),
+            (7, 'PAYMENT_GATEWAY_DEFAULT', 'PIXUP', 'Gateway de Pagamento padrão'),
+            (8, 'SHIPPING_CALC_API_KEY', 'SUA_CHAVE_AQUI', 'Chave de API para cálculo de frete (Correios/outros)');",
 
-        "SELECT pg_catalog.setval('public.config_api_id_seq', 2, true);",
+        "SELECT pg_catalog.setval('public.config_api_id_seq', 8, true);",
 
-        // --- 7. CONFIGURAÇÃO DO SITE (config_site) - INCLUI CHAVE DE SEGURANÇA AQUI ---
-        // Agora com o campo 'atualizado_em' preenchido
+        // --- 7. CONFIGURAÇÃO DO SITE (config_site) - AGORA COM 'ATUALIZADO_EM' ---
         "INSERT INTO public.config_site (id, chave, valor, descricao, tipo_input, atualizado_em) VALUES
             (1, 'checkout_security_mode', 'white', 'Modo de segurança do checkout (white, black) - Principal', 'text', CURRENT_TIMESTAMP),
             (2, 'site_logo_url', 'assets/img/logo.png', 'URL do Logo Principal', 'text', CURRENT_TIMESTAMP);",
