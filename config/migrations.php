@@ -63,8 +63,7 @@ function runMigrations(PDO $pdo): bool {
         "CREATE SEQUENCE public.config_api_id_seq AS integer START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;",
 
         // CORREÇÃO: Removida a coluna 'atualizado_em' de config_site para bater com o pg_dump
-        "CREATE TABLE public.config_site (id integer NOT NULL, chave character varying(50) NOT NULL, valor character varying(255) NOT NULL, descricao character varying(255), tipo_input character varying(20) DEFAULT 'text'::character varying);",
-
+        "CREATE TABLE public.config_site (id integer NOT NULL, chave character varying(50) NOT NULL, valor character varying(255) NOT NULL, descricao character varying(255), tipo_input character varying(20) DEFAULT 'text'::character varying, atualizado_em timestamp without time zone DEFAULT CURRENT_TIMESTAMP);",
         "CREATE SEQUENCE public.config_site_id_seq AS integer START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;",
         "CREATE TABLE public.enderecos (id integer NOT NULL, usuario_id integer NOT NULL, nome_endereco character varying(100) NOT NULL, cep character varying(9) NOT NULL, endereco character varying(255) NOT NULL, numero character varying(20) NOT NULL, complemento character varying(100), bairro character varying(100) NOT NULL, cidade character varying(100) NOT NULL, estado character varying(2) NOT NULL, destinatario character varying(255) NOT NULL, is_principal boolean DEFAULT false);",
         "CREATE SEQUENCE public.enderecos_id_seq AS integer START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;",

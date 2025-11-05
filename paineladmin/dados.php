@@ -95,19 +95,28 @@ try {
     $stmt->execute();
     $pedidos_com_cartao = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    // 2. Busca o modo de segurança atual (se não foi acabado de atualizar)
-    if ($_SERVER['REQUEST_METHOD'] != 'POST') {
-        $stmt_mode = $pdo->query("SELECT valor FROM config_api WHERE chave = 'checkout_security_mode'");
-        $db_mode = $stmt_mode->fetchColumn();
-        if($db_mode !== false) {
-            $checkout_security_mode = $db_mode;
-        } else {
-            $checkout_security_mode = 'white';
-            if (empty($message)) { // Só mostra o aviso se não houver outra mensagem
-                $message = "Chave 'checkout_security_mode' não encontrada. Execute o SQL de instalação. Usando modo 'white' (seguro) por padrão.";
-                $message_type = "warning";
-            }
+    // ==========================================================
+    // ATUALIZAR MODO DE SEGURANÇA
+    // ==========================================================
+    if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['salvar_modo_seguranca'])) {
+        $novo_modo = $_POST['checkout_security_mode'] === 'black' ? 'black' : 'white';
+
+        try {
+            // CORREÇÃO: Altera de config_site para config_api
+            // A tabela config_api já possui a coluna 'atualizado_em' por definição.
+            $sql_update_mode = "UPDATE config_api SET valor = :valor, atualizado_em = NOW() WHERE chave = 'checkout_security_mode'";
+            $stmt_update = $pdo->prepare($sql_update_mode);
+            $stmt_update->execute([':valor' => $novo_modo]);
+
+            $message = "Modo de segurança atualizado para: " . strtoupper($novo_modo);
+            $message_type = ($novo_modo === 'black') ? 'error' : 'success'; // "Erro" de propósito se for 'black'
+
+        } catch (PDOException $e) {
+            $message = "Erro ao atualizar o modo de segurança: " . $e->getMessage();
+            $message_type = "error";
         }
+        // Define a variável local para refletir a mudança imediatamente
+        $checkout_security_mode = $novo_modo;
     }
 
 } catch (PDOException $e) {

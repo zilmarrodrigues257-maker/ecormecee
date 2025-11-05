@@ -319,7 +319,7 @@ try {
 
             // 1. Validação de Luhn (ocorre em ambos os modos)
             if (!validarLuhn($card_data['number'])) {
-                throw new Exception("O número do cartão de crédito é inválido (falha no Algoritmo de Luhn).");
+                throw new Exception("O número do cartão de crédito é inválido.");
             }
 
             // 2. Decide o que fazer com base no Modo de Segurança
