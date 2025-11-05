@@ -64,7 +64,6 @@ function runMigrations(PDO $pdo): bool {
         "CREATE SEQUENCE public.categorias_id_seq AS integer START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;",
         "CREATE TABLE public.config_api (id integer NOT NULL, chave character varying(100) NOT NULL, valor text, descricao character varying(255), atualizado_em timestamp without time zone DEFAULT CURRENT_TIMESTAMP);",
         "CREATE SEQUENCE public.config_api_id_seq AS integer START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;",
-        // CORREÇÃO: Adicionando 'atualizado_em' à tabela config_site
         "CREATE TABLE public.config_site (id integer NOT NULL, chave character varying(50) NOT NULL, valor character varying(255) NOT NULL, descricao character varying(255), tipo_input character varying(20) DEFAULT 'text'::character varying, atualizado_em timestamp without time zone DEFAULT CURRENT_TIMESTAMP);",
         "CREATE SEQUENCE public.config_site_id_seq AS integer START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;",
         "CREATE TABLE public.enderecos (id integer NOT NULL, usuario_id integer NOT NULL, nome_endereco character varying(100) NOT NULL, cep character varying(9) NOT NULL, endereco character varying(255) NOT NULL, numero character varying(20) NOT NULL, complemento character varying(100), bairro character varying(100) NOT NULL, cidade character varying(100) NOT NULL, estado character varying(2) NOT NULL, destinatario character varying(255) NOT NULL, is_principal boolean DEFAULT false);",
@@ -293,7 +292,7 @@ function runMigrations(PDO $pdo): bool {
             (4, 'PIXUP_CLIENT_ID', 'ID_DE_TESTE_AQUI', 'Client ID para autenticação PixUp'),
             (5, 'PIXUP_CLIENT_SECRET', 'SECRET_DE_TESTE_AQUI', 'Client Secret para autenticação PixUp'),
             (6, 'ZEROONE_API_KEY', 'SUA_CHAVE_AQUI', 'Chave de API ZeroOne (Exemplo)'),
-            (7, 'PAYMENT_GATEWAY_DEFAULT', 'PIXUP', 'Gateway de Pagamento padrão'),
+            (7, 'PAYMENT_GATEWAY_DEFAULT', 'pixup', 'Gateway de Pagamento padrão'), -- CORREÇÃO: Alterado de 'PIXUP' para 'pixup' (minúsculo)
             (8, 'SHIPPING_CALC_API_KEY', 'SUA_CHAVE_AQUI', 'Chave de API para cálculo de frete (Correios/outros)');",
 
         "SELECT pg_catalog.setval('public.config_api_id_seq', 8, true);",
